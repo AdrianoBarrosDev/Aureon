@@ -1,0 +1,206 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import type { Expense, RecurrenceType, PaymentStatus } from '../types/index.js';
+
+export interface CreateExpenseDTO {
+  id?: string;
+  category_id: string;
+  description: string;
+  amount_cents: number;
+  expense_date: string;
+  due_date?: string | null;
+  payment_status?: PaymentStatus;
+  recurrence?: RecurrenceType;
+  notes?: string | null;
+}
+
+export interface UpdateExpenseDTO {
+  category_id?: string;
+  description?: string;
+  amount_cents?: number;
+  expense_date?: string;
+  due_date?: string | null;
+  payment_status?: PaymentStatus;
+  recurrence?: RecurrenceType;
+  notes?: string | null;
+}
+
+export interface ExpenseFilterOptions {
+  startDate?: string;
+  endDate?: string;
+  categoryId?: string;
+  paymentStatus?: PaymentStatus;
+}
+
+export class ExpenseRepository {
+  constructor(private readonly db: DatabaseSync) {}
+
+  findAll(): Expense[] {
+    const stmt = this.db.prepare(`
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes, created_at, updated_at
+      FROM expenses
+      ORDER BY expense_date DESC, created_at DESC
+    `);
+    return stmt.all() as unknown as Expense[];
+  }
+
+  findById(id: string): Expense | null {
+    const stmt = this.db.prepare(`
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes, created_at, updated_at
+      FROM expenses
+      WHERE id = ?
+    `);
+    const result = stmt.get(id) as unknown as Expense | undefined;
+    return result ?? null;
+  }
+
+  findByPeriod(
+    startDate?: string,
+    endDate?: string,
+    categoryId?: string,
+    paymentStatus?: PaymentStatus,
+  ): Expense[] {
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (startDate) {
+      conditions.push('expense_date >= ?');
+      params.push(startDate);
+    }
+    if (endDate) {
+      conditions.push('expense_date <= ?');
+      params.push(endDate);
+    }
+    if (categoryId) {
+      conditions.push('category_id = ?');
+      params.push(categoryId);
+    }
+    if (paymentStatus) {
+      conditions.push('payment_status = ?');
+      params.push(paymentStatus);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const query = `
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes, created_at, updated_at
+      FROM expenses
+      ${whereClause}
+      ORDER BY expense_date DESC, created_at DESC
+    `;
+
+    const stmt = this.db.prepare(query);
+    return stmt.all(...params) as unknown as Expense[];
+  }
+
+  sumByPeriod(
+    startDate?: string,
+    endDate?: string,
+    categoryId?: string,
+    paymentStatus?: PaymentStatus,
+  ): number {
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (startDate) {
+      conditions.push('expense_date >= ?');
+      params.push(startDate);
+    }
+    if (endDate) {
+      conditions.push('expense_date <= ?');
+      params.push(endDate);
+    }
+    if (categoryId) {
+      conditions.push('category_id = ?');
+      params.push(categoryId);
+    }
+    if (paymentStatus) {
+      conditions.push('payment_status = ?');
+      params.push(paymentStatus);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const query = `
+      SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
+      FROM expenses
+      ${whereClause}
+    `;
+
+    const stmt = this.db.prepare(query);
+    const result = stmt.get(...params) as { total_cents: number } | undefined;
+    return result?.total_cents ?? 0;
+  }
+
+  create(dto: CreateExpenseDTO): Expense {
+    const id = dto.id ?? randomUUID();
+    const dueDate = dto.due_date ?? null;
+    const paymentStatus = dto.payment_status ?? 'paid';
+    const recurrence = dto.recurrence ?? 'none';
+    const notes = dto.notes ?? null;
+
+    const stmt = this.db.prepare(`
+      INSERT INTO expenses (id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    stmt.run(
+      id,
+      dto.category_id,
+      dto.description,
+      dto.amount_cents,
+      dto.expense_date,
+      dueDate,
+      paymentStatus,
+      recurrence,
+      notes,
+    );
+
+    const created = this.findById(id);
+    if (!created) {
+      throw new Error(`Falha ao recuperar despesa recém-criada com id ${id}`);
+    }
+    return created;
+  }
+
+  update(id: string, dto: UpdateExpenseDTO): Expense | null {
+    const existing = this.findById(id);
+    if (!existing) {
+      return null;
+    }
+
+    const category_id = dto.category_id ?? existing.category_id;
+    const description = dto.description ?? existing.description;
+    const amount_cents = dto.amount_cents ?? existing.amount_cents;
+    const expense_date = dto.expense_date ?? existing.expense_date;
+    const due_date = dto.due_date !== undefined ? dto.due_date : existing.due_date;
+    const payment_status = dto.payment_status ?? existing.payment_status;
+    const recurrence = dto.recurrence ?? existing.recurrence;
+    const notes = dto.notes !== undefined ? dto.notes : existing.notes;
+
+    const stmt = this.db.prepare(`
+      UPDATE expenses
+      SET category_id = ?, description = ?, amount_cents = ?, expense_date = ?, due_date = ?, payment_status = ?, recurrence = ?, notes = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `);
+    stmt.run(
+      category_id,
+      description,
+      amount_cents,
+      expense_date,
+      due_date,
+      payment_status,
+      recurrence,
+      notes,
+      id,
+    );
+
+    return this.findById(id);
+  }
+
+  delete(id: string): boolean {
+    const stmt = this.db.prepare(`
+      DELETE FROM expenses
+      WHERE id = ?
+    `);
+    const info = stmt.run(id) as { changes?: number };
+    return (info.changes ?? 0) > 0;
+  }
+}

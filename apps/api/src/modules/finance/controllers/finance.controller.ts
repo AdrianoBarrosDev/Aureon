@@ -1,0 +1,209 @@
+import type { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
+import { AppError } from '../../../core/errors/app-error.js';
+import { sendSuccess } from '../../../utils/response.js';
+import {
+  createCategorySchema,
+  createExpenseSchema,
+  createIncomeSchema,
+  financeFilterQuerySchema,
+  updateExpenseSchema,
+  updateIncomeSchema,
+} from '../schemas/finance.schema.js';
+import { FinanceService } from '../services/finance.service.js';
+
+const categoryTypeQuerySchema = z.object({
+  type: z.enum(['income', 'expense']).optional(),
+});
+
+const expenseFilterQuerySchema = financeFilterQuerySchema.and(
+  z.object({
+    paymentStatus: z.enum(['pending', 'paid']).optional(),
+  }),
+);
+
+const transactionFilterQuerySchema = z
+  .object({
+    startDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    endDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    transactionType: z
+      .enum(['inflow', 'outflow', 'investment_deposit', 'investment_withdrawal'])
+      .optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.startDate && data.endDate) {
+        return data.startDate <= data.endDate;
+      }
+      return true;
+    },
+    {
+      message: 'startDate deve ser anterior ou igual a endDate',
+      path: ['startDate'],
+    },
+  );
+
+const summaryQuerySchema = z.object({
+  year: z.coerce.number().int().min(1900).max(2100).optional(),
+  month: z.coerce.number().int().min(1).max(12).optional(),
+});
+
+function requireParamId(req: Request): string {
+  const id = req.params.id;
+  if (!id || typeof id !== 'string' || id.trim().length === 0) {
+    throw AppError.badRequest('ID do recurso é obrigatório', 'INVALID_ID');
+  }
+  return id;
+}
+
+export class FinanceController {
+  constructor(private readonly service: FinanceService = new FinanceService()) {}
+
+  // --- Categories ---
+
+  listCategories = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const { type } = categoryTypeQuerySchema.parse(req.query);
+      const categories = this.service.listCategories(type);
+      sendSuccess(res, categories);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createCategory = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const payload = createCategorySchema.parse(req.body);
+      const created = this.service.createCategory(payload);
+      sendSuccess(res, created, 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteCategory = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      this.service.deleteCategory(id);
+      sendSuccess(res, { deleted: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // --- Incomes ---
+
+  listIncomes = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const filters = financeFilterQuerySchema.parse(req.query);
+      const incomes = this.service.listIncomes(filters);
+      sendSuccess(res, incomes);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createIncome = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const payload = createIncomeSchema.parse(req.body);
+      const created = this.service.createIncome(payload);
+      sendSuccess(res, created, 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateIncome = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const payload = updateIncomeSchema.parse(req.body);
+      const updated = this.service.updateIncome(id, payload);
+      sendSuccess(res, updated);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteIncome = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      this.service.deleteIncome(id);
+      sendSuccess(res, { deleted: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // --- Expenses ---
+
+  listExpenses = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const filters = expenseFilterQuerySchema.parse(req.query);
+      const expenses = this.service.listExpenses(filters);
+      sendSuccess(res, expenses);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createExpense = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const payload = createExpenseSchema.parse(req.body);
+      const created = this.service.createExpense(payload);
+      sendSuccess(res, created, 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateExpense = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const payload = updateExpenseSchema.parse(req.body);
+      const updated = this.service.updateExpense(id, payload);
+      sendSuccess(res, updated);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteExpense = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      this.service.deleteExpense(id);
+      sendSuccess(res, { deleted: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // --- Transactions ---
+
+  listTransactions = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const filters = transactionFilterQuerySchema.parse(req.query);
+      const transactions = this.service.listTransactions(filters);
+      sendSuccess(res, transactions);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // --- Summary ---
+
+  getSummary = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const { year, month } = summaryQuerySchema.parse(req.query);
+      const summary = this.service.getSummary(year, month);
+      sendSuccess(res, summary);
+    } catch (error) {
+      next(error);
+    }
+  };
+}

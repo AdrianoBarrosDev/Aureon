@@ -1,0 +1,132 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type {
+  InvestmentTransaction,
+  InvestmentTransactionType,
+  InvestmentTransactionWithAsset,
+} from '../types/index.js';
+
+export interface CreateInvestmentTransactionDTO {
+  id?: string;
+  asset_id: string;
+  transaction_type: InvestmentTransactionType;
+  quantity: number;
+  unit_price_cents: number;
+  fees_cents?: number;
+  transaction_date: string;
+  notes?: string | null;
+}
+
+export interface InvestmentTransactionFilterOptions {
+  assetId?: string;
+  transactionType?: InvestmentTransactionType;
+  startDate?: string;
+  endDate?: string;
+}
+
+export class InvestmentTransactionRepository {
+  constructor(private readonly db: DatabaseSync) {}
+
+  findAll(filters: InvestmentTransactionFilterOptions = {}): InvestmentTransactionWithAsset[] {
+    const conditions: string[] = [];
+    const params: string[] = [];
+
+    if (filters.assetId) {
+      conditions.push('t.asset_id = ?');
+      params.push(filters.assetId);
+    }
+    if (filters.transactionType) {
+      conditions.push('t.transaction_type = ?');
+      params.push(filters.transactionType);
+    }
+    if (filters.startDate) {
+      conditions.push('t.transaction_date >= ?');
+      params.push(filters.startDate);
+    }
+    if (filters.endDate) {
+      conditions.push('t.transaction_date <= ?');
+      params.push(filters.endDate);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const stmt = this.db.prepare(`
+      SELECT
+        t.id,
+        t.asset_id,
+        t.transaction_type,
+        t.quantity,
+        t.unit_price_cents,
+        t.fees_cents,
+        t.transaction_date,
+        t.notes,
+        t.created_at,
+        t.updated_at,
+        a.ticker,
+        a.name AS asset_name,
+        a.asset_type
+      FROM investment_transactions t
+      INNER JOIN assets a ON a.id = t.asset_id
+      ${whereClause}
+      ORDER BY t.transaction_date DESC, t.created_at DESC
+    `);
+
+    return stmt.all(...params) as unknown as InvestmentTransactionWithAsset[];
+  }
+
+  findById(id: string): InvestmentTransaction | null {
+    const stmt = this.db.prepare(`
+      SELECT id, asset_id, transaction_type, quantity, unit_price_cents, fees_cents, transaction_date, notes, created_at, updated_at
+      FROM investment_transactions
+      WHERE id = ?
+    `);
+    const result = stmt.get(id) as unknown as InvestmentTransaction | undefined;
+    return result ?? null;
+  }
+
+  findByAssetIdChronological(assetId: string): InvestmentTransaction[] {
+    const stmt = this.db.prepare(`
+      SELECT id, asset_id, transaction_type, quantity, unit_price_cents, fees_cents, transaction_date, notes, created_at, updated_at
+      FROM investment_transactions
+      WHERE asset_id = ?
+      ORDER BY transaction_date ASC, created_at ASC
+    `);
+    return stmt.all(assetId) as unknown as InvestmentTransaction[];
+  }
+
+  create(dto: CreateInvestmentTransactionDTO): InvestmentTransaction {
+    const id = dto.id ?? randomUUID();
+    const feesCents = dto.fees_cents ?? 0;
+
+    const stmt = this.db.prepare(`
+      INSERT INTO investment_transactions (
+        id, asset_id, transaction_type, quantity, unit_price_cents, fees_cents, transaction_date, notes
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    stmt.run(
+      id,
+      dto.asset_id,
+      dto.transaction_type,
+      dto.quantity,
+      dto.unit_price_cents,
+      feesCents,
+      dto.transaction_date,
+      dto.notes ?? null,
+    );
+
+    const created = this.findById(id);
+    if (!created) {
+      throw new Error(`Falha ao recuperar operação recém-criada com id ${id}`);
+    }
+    return created;
+  }
+
+  delete(id: string): boolean {
+    const stmt = this.db.prepare(`
+      DELETE FROM investment_transactions
+      WHERE id = ?
+    `);
+    const info = stmt.run(id) as { changes?: number };
+    return (info.changes ?? 0) > 0;
+  }
+}

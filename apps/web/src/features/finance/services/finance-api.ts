@@ -1,0 +1,67 @@
+import { apiClient } from '../../../services/api-client';
+import type {
+  CreateExpensePayload,
+  CreateIncomePayload,
+  Expense,
+  FinanceListFilters,
+  FinanceSummary,
+  FinancialCategory,
+  Income,
+  UpdateExpensePayload,
+  UpdateIncomePayload,
+} from '../types';
+
+function buildQuery(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') {
+      search.set(key, String(value));
+    }
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+}
+
+export const financeApi = {
+  getCategories: (type?: 'income' | 'expense') =>
+    apiClient.get<FinancialCategory[]>(`/api/v1/finance/categories${buildQuery({ type })}`),
+
+  getIncomes: (filters: FinanceListFilters = {}) =>
+    apiClient.get<Income[]>(
+      `/api/v1/finance/incomes${buildQuery({
+        startDate: filters.startDate,
+        endDate: filters.endDate,
+        categoryId: filters.categoryId,
+      })}`,
+    ),
+
+  createIncome: (payload: CreateIncomePayload) =>
+    apiClient.post<Income>('/api/v1/finance/incomes', payload),
+
+  updateIncome: (id: string, payload: UpdateIncomePayload) =>
+    apiClient.put<Income>(`/api/v1/finance/incomes/${id}`, payload),
+
+  deleteIncome: (id: string) =>
+    apiClient.delete<{ deleted: boolean }>(`/api/v1/finance/incomes/${id}`),
+
+  getExpenses: (filters: FinanceListFilters = {}) =>
+    apiClient.get<Expense[]>(
+      `/api/v1/finance/expenses${buildQuery({
+        startDate: filters.startDate,
+        endDate: filters.endDate,
+        categoryId: filters.categoryId,
+      })}`,
+    ),
+
+  createExpense: (payload: CreateExpensePayload) =>
+    apiClient.post<Expense>('/api/v1/finance/expenses', payload),
+
+  updateExpense: (id: string, payload: UpdateExpensePayload) =>
+    apiClient.put<Expense>(`/api/v1/finance/expenses/${id}`, payload),
+
+  deleteExpense: (id: string) =>
+    apiClient.delete<{ deleted: boolean }>(`/api/v1/finance/expenses/${id}`),
+
+  getSummary: (year: number, month: number) =>
+    apiClient.get<FinanceSummary>(`/api/v1/finance/summary${buildQuery({ year, month })}`),
+};

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+coverage/
+data/
+backups/
+logs/
+*.tsbuildinfo
+package-lock.json
+docs/
+.agents/

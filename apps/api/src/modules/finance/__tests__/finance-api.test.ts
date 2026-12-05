@@ -1,0 +1,157 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../../../app.js';
+import {
+  closeDatabase,
+  createDatabaseConnection,
+  setDatabase,
+} from '../../../database/connection.js';
+import { runMigrations } from '../../../database/migrator.js';
+
+describe('Finance REST API (/api/v1/finance)', () => {
+  beforeEach(() => {
+    const db = createDatabaseConnection(':memory:');
+    runMigrations(db);
+    setDatabase(db);
+  });
+
+  afterEach(() => {
+    closeDatabase();
+  });
+
+  it('lista categorias padrão e permite criar e excluir categoria sem uso', async () => {
+    const app = createApp();
+
+    const listRes = await request(app).get('/api/v1/finance/categories');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.success).toBe(true);
+    expect(listRes.body.data.length).toBeGreaterThanOrEqual(11);
+
+    const createRes = await request(app).post('/api/v1/finance/categories').send({
+      name: 'Bônus',
+      category_type: 'income',
+      color: '#22C55E',
+    });
+    expect(createRes.status).toBe(201);
+    const createdId = createRes.body.data.id;
+
+    const deleteRes = await request(app).delete(`/api/v1/finance/categories/${createdId}`);
+    expect(deleteRes.status).toBe(200);
+    expect(deleteRes.body.data).toEqual({ deleted: true });
+  });
+
+  it('impede exclusão de categoria vinculada a lançamento (409 CONFLICT)', async () => {
+    const app = createApp();
+
+    await request(app).post('/api/v1/finance/incomes').send({
+      category_id: 'cat_inc_salary',
+      description: 'Salário Março',
+      amount_cents: 500000,
+      received_date: '2026-03-05',
+      recurrence: 'monthly',
+    });
+
+    const delRes = await request(app).delete('/api/v1/finance/categories/cat_inc_salary');
+    expect(delRes.status).toBe(409);
+    expect(delRes.body.success).toBe(false);
+    expect(delRes.body.error.code).toBe('CATEGORY_IN_USE');
+  });
+
+  it('cria, atualiza e exclui rendimento mantendo atomicidade com cash_transactions', async () => {
+    const app = createApp();
+
+    const createRes = await request(app).post('/api/v1/finance/incomes').send({
+      category_id: 'cat_inc_salary',
+      description: 'Salário',
+      amount_cents: 600000,
+      received_date: '2026-03-05',
+    });
+    expect(createRes.status).toBe(201);
+    const incomeId = createRes.body.data.id;
+
+    let txRes = await request(app).get('/api/v1/finance/transactions');
+    expect(txRes.status).toBe(200);
+    expect(txRes.body.data).toHaveLength(1);
+    expect(txRes.body.data[0].transaction_type).toBe('inflow');
+    expect(txRes.body.data[0].amount_cents).toBe(600000);
+
+    const updateRes = await request(app).put(`/api/v1/finance/incomes/${incomeId}`).send({
+      amount_cents: 650000,
+      description: 'Salário Reajustado',
+    });
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.data.amount_cents).toBe(650000);
+
+    txRes = await request(app).get('/api/v1/finance/transactions');
+    expect(txRes.body.data).toHaveLength(1);
+    expect(txRes.body.data[0].amount_cents).toBe(650000);
+    expect(txRes.body.data[0].description).toBe('Salário Reajustado');
+
+    const delRes = await request(app).delete(`/api/v1/finance/incomes/${incomeId}`);
+    expect(delRes.status).toBe(200);
+
+    txRes = await request(app).get('/api/v1/finance/transactions');
+    expect(txRes.body.data).toHaveLength(0);
+  });
+
+  it('respeita RN-005: despesa pendente não gera outflow até ser marcada como paid', async () => {
+    const app = createApp();
+
+    await request(app).post('/api/v1/finance/incomes').send({
+      category_id: 'cat_inc_salary',
+      description: 'Salário',
+      amount_cents: 500000,
+      received_date: '2026-03-05',
+    });
+
+    const expRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_housing',
+      description: 'Aluguel',
+      amount_cents: 180000,
+      expense_date: '2026-03-10',
+      due_date: '2026-03-15',
+      payment_status: 'pending',
+      recurrence: 'monthly',
+    });
+    expect(expRes.status).toBe(201);
+    const expenseId = expRes.body.data.id;
+
+    let summaryRes = await request(app).get('/api/v1/finance/summary?year=2026&month=3');
+    expect(summaryRes.status).toBe(200);
+    expect(summaryRes.body.data.available_cash.available_cash_cents).toBe(500000);
+    expect(summaryRes.body.data.monthly_summary.total_expenses_pending_cents).toBe(180000);
+    expect(summaryRes.body.data.monthly_summary.total_expenses_paid_cents).toBe(0);
+
+    // Pagar a despesa
+    const payRes = await request(app).put(`/api/v1/finance/expenses/${expenseId}`).send({
+      payment_status: 'paid',
+    });
+    expect(payRes.status).toBe(200);
+
+    summaryRes = await request(app).get('/api/v1/finance/summary?year=2026&month=3');
+    expect(summaryRes.body.data.available_cash.available_cash_cents).toBe(320000);
+    expect(summaryRes.body.data.monthly_summary.total_expenses_pending_cents).toBe(0);
+    expect(summaryRes.body.data.monthly_summary.total_expenses_paid_cents).toBe(180000);
+    expect(summaryRes.body.data.last_6_months).toHaveLength(6);
+
+    // Excluir despesa paga estorna outflow
+    await request(app).delete(`/api/v1/finance/expenses/${expenseId}`);
+    summaryRes = await request(app).get('/api/v1/finance/summary?year=2026&month=3');
+    expect(summaryRes.body.data.available_cash.available_cash_cents).toBe(500000);
+  });
+
+  it('retorna 400 para payload inválido com contrato padrão', async () => {
+    const app = createApp();
+
+    const res = await request(app).post('/api/v1/finance/incomes').send({
+      category_id: 'cat_inc_salary',
+      description: '',
+      amount_cents: -100,
+      received_date: 'invalid',
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+});

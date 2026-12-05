@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+coverage/
+data/
+backups/
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.git/
+docs/
+.agents/
