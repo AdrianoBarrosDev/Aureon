@@ -32,6 +32,11 @@ export interface Expense {
   payment_status: PaymentStatus;
   recurrence: RecurrenceType;
   notes: string | null;
+  credit_card_id: string | null;
+  invoice_month: string | null;
+  installment_group_id: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -61,6 +66,9 @@ export interface FinanceSummary {
     monthly_balance_cents: number;
   };
   last_6_months: MonthlyChartPoint[];
+  open_invoices_total_cents?: number;
+  monthly_account_expenses_cents?: number;
+  monthly_card_expenses_cents?: number;
 }
 
 export interface CreateIncomePayload {
@@ -83,6 +91,8 @@ export interface CreateExpensePayload {
   payment_status: PaymentStatus;
   recurrence: RecurrenceType;
   notes?: string | null;
+  credit_card_id?: string | null;
+  installments?: number;
 }
 
 export type UpdateExpensePayload = Partial<CreateExpensePayload>;

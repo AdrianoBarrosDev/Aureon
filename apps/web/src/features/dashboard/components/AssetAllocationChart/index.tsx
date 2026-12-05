@@ -13,14 +13,14 @@ export interface AssetAllocationChartProps {
 }
 
 const COLORS: Record<string, string> = {
-  cash: '#06B6D4',
-  stock: '#3B82F6',
-  fii: '#10B981',
-  etf: '#8B5CF6',
-  fixed_income: '#F59E0B',
-  crypto: '#EC4899',
-  bdr: '#6366F1',
-  other: '#94A3B8',
+  cash: '#0D9488',
+  stock: '#133C2E',
+  fii: '#16A34A',
+  etf: '#B9F36B',
+  fixed_income: '#D97706',
+  crypto: '#0F766E',
+  bdr: '#4D7C0F',
+  other: '#8A9C94',
 };
 
 const ContentLayout = styled.div`
@@ -143,7 +143,7 @@ export function AssetAllocationChart({ allocation, privacyMode }: AssetAllocatio
                   {chartData.map((entry) => (
                     <Cell
                       key={entry.category}
-                      fill={COLORS[entry.category] ?? '#94A3B8'}
+                      fill={COLORS[entry.category] ?? '#8A9C94'}
                       stroke="transparent"
                     />
                   ))}
@@ -157,7 +157,7 @@ export function AssetAllocationChart({ allocation, privacyMode }: AssetAllocatio
             {allocation.map((item) => (
               <LegendItem key={item.category}>
                 <LegendLeft>
-                  <ColorDot $color={COLORS[item.category] ?? '#94A3B8'} />
+                  <ColorDot $color={COLORS[item.category] ?? '#8A9C94'} />
                   <span>{item.label}</span>
                 </LegendLeft>
                 <LegendRight>

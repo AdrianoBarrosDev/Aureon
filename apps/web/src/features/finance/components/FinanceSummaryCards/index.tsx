@@ -53,8 +53,13 @@ const IconWrap = styled.span<{ $tone: 'income' | 'expense' | 'primary' | 'warnin
     if ($tone === 'income') return theme.colors.incomeSoft;
     if ($tone === 'expense') return theme.colors.expenseSoft;
     if ($tone === 'warning') return theme.colors.warningSoft;
-    return 'rgba(59, 130, 246, 0.14)';
+    return theme.colors.primarySoft;
   }};
+`;
+
+const SubHint = styled.span`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
 const Value = styled.div<{ $color?: string }>`
@@ -71,8 +76,12 @@ export function FinanceSummaryCards({ summary }: FinanceSummaryCardsProps) {
   const monthly = summary?.monthly_summary;
   const totalIncomes = monthly?.total_incomes_cents ?? 0;
   const totalPaid = monthly?.total_expenses_paid_cents ?? 0;
-  const monthlyBalance = monthly?.monthly_balance_cents ?? 0;
   const totalPending = monthly?.total_expenses_pending_cents ?? 0;
+  const availableCash = summary?.available_cash?.available_cash_cents ?? 0;
+  const openInvoices = summary?.open_invoices_total_cents ?? 0;
+  const freeAfterInvoices = availableCash - openInvoices;
+  const accountExpenses = summary?.monthly_account_expenses_cents ?? totalPaid;
+  const cardExpenses = summary?.monthly_card_expenses_cents ?? 0;
 
   return (
     <Grid>
@@ -94,16 +103,20 @@ export function FinanceSummaryCards({ summary }: FinanceSummaryCardsProps) {
           </IconWrap>
         </Header>
         <Value>{formatCents(totalPaid)}</Value>
+        <SubHint>
+          {formatCents(accountExpenses)} em conta • {formatCents(cardExpenses)} no cartão
+        </SubHint>
       </StatCard>
 
       <StatCard>
         <Header>
-          <span>Saldo do Mês</span>
+          <span>Saldo em Conta</span>
           <IconWrap $tone="primary">
             <Wallet size={18} />
           </IconWrap>
         </Header>
-        <Value>{formatCents(monthlyBalance)}</Value>
+        <Value>{formatCents(availableCash)}</Value>
+        <SubHint>Livre após faturas: {formatCents(freeAfterInvoices)}</SubHint>
       </StatCard>
 
       <StatCard>

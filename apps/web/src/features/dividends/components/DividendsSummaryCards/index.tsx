@@ -46,7 +46,7 @@ const IconWrap = styled.span<{ $tone: 'income' | 'primary' | 'warning' }>`
   background-color: ${({ theme, $tone }) => {
     if ($tone === 'income') return theme.colors.incomeSoft;
     if ($tone === 'warning') return theme.colors.warningSoft;
-    return 'rgba(59, 130, 246, 0.14)';
+    return theme.colors.primarySoft;
   }};
   color: ${({ theme, $tone }) => {
     if ($tone === 'income') return theme.colors.income;

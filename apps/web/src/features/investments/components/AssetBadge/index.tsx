@@ -11,12 +11,12 @@ const LABELS: Record<AssetType, string> = {
 };
 
 const COLORS: Record<AssetType, { bg: string; text: string }> = {
-  stock: { bg: 'rgba(59, 130, 246, 0.16)', text: '#60A5FA' },
-  fii: { bg: 'rgba(16, 185, 129, 0.16)', text: '#34D399' },
-  etf: { bg: 'rgba(139, 92, 246, 0.16)', text: '#A78BFA' },
-  bdr: { bg: 'rgba(6, 182, 212, 0.16)', text: '#22D3EE' },
-  fixed_income: { bg: 'rgba(245, 158, 11, 0.16)', text: '#FBBF24' },
-  other: { bg: 'rgba(148, 163, 184, 0.16)', text: '#94A3B8' },
+  stock: { bg: 'rgba(19, 60, 46, 0.12)', text: '#133C2E' },
+  fii: { bg: 'rgba(22, 163, 74, 0.12)', text: '#15803D' },
+  etf: { bg: 'rgba(124, 58, 237, 0.12)', text: '#6D28D9' },
+  bdr: { bg: 'rgba(13, 148, 136, 0.12)', text: '#0F766E' },
+  fixed_income: { bg: 'rgba(217, 119, 6, 0.14)', text: '#B45309' },
+  other: { bg: 'rgba(90, 110, 101, 0.14)', text: '#475569' },
 };
 
 const Badge = styled.span<{ $bg: string; $text: string }>`

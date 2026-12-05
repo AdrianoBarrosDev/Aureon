@@ -43,6 +43,11 @@ export interface Expense {
   payment_status: PaymentStatus;
   recurrence: RecurrenceType;
   notes: string | null;
+  credit_card_id: string | null;
+  invoice_month: string | null;
+  installment_group_id: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
   created_at: string;
   updated_at: string;
 }

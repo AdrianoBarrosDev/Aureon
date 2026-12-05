@@ -11,12 +11,8 @@ export interface DashboardKpiCardsProps {
 
 const Grid = styled.div`
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: ${({ theme }) => theme.spacing.md};
-
-  @media (max-width: 1280px) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 
   ${({ theme }) => theme.media.tablet} {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -28,8 +24,13 @@ const Grid = styled.div`
 `;
 
 export function DashboardKpiCards({ summary, privacyMode }: DashboardKpiCardsProps) {
-  const { patrimony, dividends, portfolio_assets_count } = summary;
+  const { patrimony, dividends, monthly_operational, portfolio_assets_count } = summary;
   const isPositivePnl = patrimony.unrealized_pnl_cents >= 0;
+  const openInvoices = monthly_operational.open_invoices_total_cents ?? 0;
+  const freeAfterInvoices = patrimony.cash_balance_cents - openInvoices;
+  const accountExp = monthly_operational.monthly_account_expenses_cents ?? monthly_operational.total_expenses_paid_cents;
+  const cardExp = monthly_operational.monthly_card_expenses_cents ?? 0;
+  const totalMonthExp = accountExp + cardExp;
 
   return (
     <Grid>
@@ -43,11 +44,20 @@ export function DashboardKpiCards({ summary, privacyMode }: DashboardKpiCardsPro
       />
 
       <KpiCard
-        title="Saldo Disponível"
+        title="Saldo em Conta"
         value={formatCentsToBRL(patrimony.cash_balance_cents)}
-        subtitle="Caixa consolidado"
+        subtitle={`Livre após faturas: ${formatCentsToBRL(freeAfterInvoices)}`}
         icon={<Wallet size={18} />}
         tone={patrimony.cash_balance_cents >= 0 ? 'neutral' : 'expense'}
+        hidden={privacyMode}
+      />
+
+      <KpiCard
+        title="Despesas do Mês"
+        value={formatCentsToBRL(totalMonthExp)}
+        subtitle={`${formatCentsToBRL(accountExp)} em conta • ${formatCentsToBRL(cardExp)} no cartão`}
+        icon={<TrendingDown size={18} />}
+        tone="expense"
         hidden={privacyMode}
       />
 
@@ -61,7 +71,7 @@ export function DashboardKpiCards({ summary, privacyMode }: DashboardKpiCardsPro
       />
 
       <KpiCard
-        title="Lucro/Prejuízo da Carteira"
+        title="Lucro/Prejuízo"
         value={formatCentsToBRL(patrimony.unrealized_pnl_cents)}
         subtitle={`Rentabilidade: ${formatPercentBR(patrimony.unrealized_pnl_percent)}`}
         icon={isPositivePnl ? <TrendingUp size={18} /> : <TrendingDown size={18} />}

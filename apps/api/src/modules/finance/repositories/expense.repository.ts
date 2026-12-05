@@ -12,6 +12,12 @@ export interface CreateExpenseDTO {
   payment_status?: PaymentStatus;
   recurrence?: RecurrenceType;
   notes?: string | null;
+  credit_card_id?: string | null;
+  invoice_month?: string | null;
+  installment_group_id?: string | null;
+  installment_number?: number | null;
+  installment_total?: number | null;
+  installments?: number;
 }
 
 export interface UpdateExpenseDTO {
@@ -23,6 +29,8 @@ export interface UpdateExpenseDTO {
   payment_status?: PaymentStatus;
   recurrence?: RecurrenceType;
   notes?: string | null;
+  credit_card_id?: string | null;
+  invoice_month?: string | null;
 }
 
 export interface ExpenseFilterOptions {
@@ -37,7 +45,8 @@ export class ExpenseRepository {
 
   findAll(): Expense[] {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes, created_at, updated_at
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
       FROM expenses
       ORDER BY expense_date DESC, created_at DESC
     `);
@@ -46,7 +55,8 @@ export class ExpenseRepository {
 
   findById(id: string): Expense | null {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes, created_at, updated_at
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
       FROM expenses
       WHERE id = ?
     `);
@@ -82,7 +92,8 @@ export class ExpenseRepository {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const query = `
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes, created_at, updated_at
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
       FROM expenses
       ${whereClause}
       ORDER BY expense_date DESC, created_at DESC
@@ -138,8 +149,11 @@ export class ExpenseRepository {
     const notes = dto.notes ?? null;
 
     const stmt = this.db.prepare(`
-      INSERT INTO expenses (id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO expenses (
+        id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+        credit_card_id, invoice_month, installment_group_id, installment_number, installment_total
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       id,
@@ -151,6 +165,11 @@ export class ExpenseRepository {
       paymentStatus,
       recurrence,
       notes,
+      dto.credit_card_id ?? null,
+      dto.invoice_month ?? null,
+      dto.installment_group_id ?? null,
+      dto.installment_number ?? null,
+      dto.installment_total ?? null,
     );
 
     const created = this.findById(id);
@@ -174,10 +193,15 @@ export class ExpenseRepository {
     const payment_status = dto.payment_status ?? existing.payment_status;
     const recurrence = dto.recurrence ?? existing.recurrence;
     const notes = dto.notes !== undefined ? dto.notes : existing.notes;
+    const credit_card_id =
+      dto.credit_card_id !== undefined ? dto.credit_card_id : existing.credit_card_id;
+    const invoice_month =
+      dto.invoice_month !== undefined ? dto.invoice_month : existing.invoice_month;
 
     const stmt = this.db.prepare(`
       UPDATE expenses
-      SET category_id = ?, description = ?, amount_cents = ?, expense_date = ?, due_date = ?, payment_status = ?, recurrence = ?, notes = ?, updated_at = datetime('now')
+      SET category_id = ?, description = ?, amount_cents = ?, expense_date = ?, due_date = ?, payment_status = ?, recurrence = ?, notes = ?,
+          credit_card_id = ?, invoice_month = ?, updated_at = datetime('now')
       WHERE id = ?
     `);
     stmt.run(
@@ -189,6 +213,8 @@ export class ExpenseRepository {
       payment_status,
       recurrence,
       notes,
+      credit_card_id,
+      invoice_month,
       id,
     );
 

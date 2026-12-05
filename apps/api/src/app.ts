@@ -11,6 +11,7 @@ import { originValidator } from './middlewares/origin-validator.js';
 import { generalRateLimiter } from './middlewares/rate-limiter.js';
 import { requestLogger } from './middlewares/request-logger.js';
 import { createBackupRouter } from './modules/backup/routes/backup.routes.js';
+import { createCreditCardsRouter } from './modules/credit-cards/routes/credit-card.routes.js';
 import { createDashboardRouter } from './modules/dashboard/routes/dashboard.routes.js';
 import { createDividendsRouter } from './modules/dividends/routes/dividend.routes.js';
 import { createFinanceRouter } from './modules/finance/routes/finance.routes.js';
@@ -37,10 +38,10 @@ export function createApp(options?: CreateAppOptions): Application {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
-          styleSrc: ["'self'", "'unsafe-inline'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           imgSrc: ["'self'", 'data:', 'blob:'],
           connectSrc: ["'self'"],
-          fontSrc: ["'self'", 'data:'],
+          fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
           objectSrc: ["'none'"],
           upgradeInsecureRequests: null,
         },
@@ -89,6 +90,7 @@ export function createApp(options?: CreateAppOptions): Application {
   apiV1.use('/auth', createAuthRouter());
   apiV1.use('/settings', createSettingsRouter());
   apiV1.use('/finance', createFinanceRouter());
+  apiV1.use('/credit-cards', createCreditCardsRouter());
   apiV1.use('/investments', createInvestmentsRouter());
   apiV1.use('/dividends', createDividendsRouter());
   apiV1.use('/dashboard', createDashboardRouter());

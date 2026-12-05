@@ -68,7 +68,7 @@ function CustomTooltip({ active, payload, label }: CustomTooltipProps) {
     <TooltipBox>
       <TooltipTitle>{label}</TooltipTitle>
       {payload.map((entry) => (
-        <TooltipRow key={entry.name} $color={entry.color ?? '#F8FAFC'}>
+        <TooltipRow key={entry.name} $color={entry.color ?? '#112A22'}>
           <span>{entry.name}:</span>
           <strong>
             {formatCentsToBRL(

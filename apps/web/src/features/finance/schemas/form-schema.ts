@@ -48,6 +48,8 @@ export const expenseFormSchema = z
     due_date: z.string().optional(),
     recurrence: z.enum(['none', 'monthly', 'yearly']),
     notes: z.string().optional(),
+    credit_card_id: z.string().optional(),
+    installments: z.coerce.number().int().min(1).max(24).optional(),
   })
   .refine(
     (data) => {

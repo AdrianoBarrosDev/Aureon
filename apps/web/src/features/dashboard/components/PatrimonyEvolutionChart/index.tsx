@@ -106,7 +106,7 @@ function CustomTooltip({ active, payload, privacyMode }: CustomTooltipProps) {
     <TooltipBox>
       <TooltipTitle>{formatIsoDateBR(fullDate)}</TooltipTitle>
       {payload.map((entry) => (
-        <TooltipRow key={entry.name} $color={entry.color ?? '#F8FAFC'}>
+        <TooltipRow key={entry.name} $color={entry.color ?? '#112A22'}>
           <span>{entry.name}:</span>
           <strong>{privacyMode ? 'R$ ••••••' : formatCurrency(entry.value ?? 0)}</strong>
         </TooltipRow>

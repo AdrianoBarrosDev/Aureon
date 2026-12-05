@@ -1,7 +1,8 @@
 import Decimal from 'decimal.js';
-import { Pencil, Repeat, Trash2 } from 'lucide-react';
+import { CreditCard, Pencil, Repeat, Trash2 } from 'lucide-react';
 import styled from 'styled-components';
 import { formatCurrency } from '@aureon/shared';
+import { useCreditCards } from '../../../credit-cards/hooks/useCreditCards';
 import type { FinancialCategory, UnifiedTransactionItem } from '../../types';
 
 export interface TransactionItemProps {
@@ -121,30 +122,62 @@ const RECURRENCE_LABEL = {
   yearly: 'Anual',
 } as const;
 
+function formatInvoiceShort(ym: string | null | undefined): string {
+  if (!ym) return '';
+  const [y, m] = ym.split('-');
+  return `${m}/${(y ?? '').slice(-2)}`;
+}
+
 export function TransactionItem({ item, category, onEdit, onDelete }: TransactionItemProps) {
   const formattedAmount = formatCurrency(new Decimal(item.amount_cents).div(100).toNumber());
   const recurrenceLabel = RECURRENCE_LABEL[item.recurrence];
+  const cardsQuery = useCreditCards();
+  const rawExp = item.rawExpense;
+  const card = rawExp?.credit_card_id
+    ? cardsQuery.data?.cards.find((c) => c.id === rawExp.credit_card_id)
+    : undefined;
 
   return (
     <Row>
       <Left>
         <TitleLine>
-          <Description>{item.description}</Description>
+          <Description>
+            {item.description}
+            {rawExp?.installment_number && rawExp?.installment_total
+              ? ` (${rawExp.installment_number}/${rawExp.installment_total})`
+              : ''}
+          </Description>
           {category && (
             <Badge
-              $bg={category.color ? `${category.color}22` : 'rgba(148, 163, 184, 0.16)'}
-              $color={category.color ?? '#94A3B8'}
+              $bg={category.color ? `${category.color}22` : 'rgba(90, 110, 101, 0.14)'}
+              $color={category.color ?? '#5A6E65'}
             >
               {category.name}
             </Badge>
           )}
-          {item.kind === 'expense' && item.payment_status === 'pending' && (
-            <Badge $bg="rgba(245, 158, 11, 0.16)" $color="#F59E0B">
+          {item.kind === 'expense' && rawExp?.credit_card_id ? (
+            item.payment_status === 'paid' ? (
+              <Badge $bg="rgba(22, 163, 74, 0.12)" $color="#16A34A">
+                <CreditCard size={11} />
+                {card ? card.name : 'Cartão'} • Fatura Paga ✓
+              </Badge>
+            ) : (
+              <Badge $bg="rgba(19, 60, 46, 0.10)" $color="#133C2E">
+                <CreditCard size={11} />
+                {card ? card.name : 'Cartão'} • Fatura {formatInvoiceShort(rawExp.invoice_month)}
+              </Badge>
+            )
+          ) : item.kind === 'expense' && item.payment_status === 'paid' ? (
+            <Badge $bg="rgba(22, 163, 74, 0.12)" $color="#16A34A">
+              Pago • Conta
+            </Badge>
+          ) : item.kind === 'expense' && item.payment_status === 'pending' ? (
+            <Badge $bg="rgba(217, 119, 6, 0.14)" $color="#D97706">
               Pendente
             </Badge>
-          )}
+          ) : null}
           {recurrenceLabel && (
-            <Badge $bg="rgba(59, 130, 246, 0.14)" $color="#3B82F6">
+            <Badge $bg="rgba(19, 60, 46, 0.10)" $color="#133C2E">
               <Repeat size={11} />
               {recurrenceLabel}
             </Badge>

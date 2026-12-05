@@ -45,7 +45,7 @@ const DropZone = styled.div<{ $dragging: boolean }>`
   border-radius: ${({ theme }) => theme.radii.md};
   padding: ${({ theme }) => theme.spacing.lg};
   background-color: ${({ theme, $dragging }) =>
-    $dragging ? 'rgba(59, 130, 246, 0.08)' : theme.colors.surfaceElevated};
+    $dragging ? theme.colors.accentSoft : theme.colors.surfaceElevated};
   display: flex;
   flex-direction: column;
   align-items: center;

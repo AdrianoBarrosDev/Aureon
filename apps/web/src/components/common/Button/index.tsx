@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import styled, { css } from 'styled-components';
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
+type ButtonVariant = 'primary' | 'accent' | 'secondary' | 'danger' | 'ghost';
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -13,11 +13,21 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const variantStyles = {
   primary: css`
     background-color: ${({ theme }) => theme.colors.primary};
-    color: ${({ theme }) => theme.colors.textPrimary};
+    color: ${({ theme }) => theme.colors.onPrimary};
     border: 1px solid transparent;
 
     &:hover:not(:disabled) {
       background-color: ${({ theme }) => theme.colors.primaryHover};
+    }
+  `,
+  accent: css`
+    background-color: ${({ theme }) => theme.colors.accent};
+    color: ${({ theme }) => theme.colors.primary};
+    border: 1px solid transparent;
+    font-weight: 600;
+
+    &:hover:not(:disabled) {
+      filter: brightness(0.95);
     }
   `,
   secondary: css`
@@ -31,7 +41,7 @@ const variantStyles = {
   `,
   danger: css`
     background-color: ${({ theme }) => theme.colors.expense};
-    color: ${({ theme }) => theme.colors.textPrimary};
+    color: ${({ theme }) => theme.colors.onPrimary};
     border: 1px solid transparent;
 
     &:hover:not(:disabled) {

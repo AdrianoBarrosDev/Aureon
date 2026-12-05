@@ -220,7 +220,7 @@ export function TransactionHistoryTable({
             </MobileMeta>
             <MobileMeta>
               <span>Taxas: {formatCentsToBRL(tx.fees_cents)}</span>
-              <strong style={{ color: '#F8FAFC' }}>
+              <strong>
                 {formatCentsToBRL(computeTotalCents(tx))}
               </strong>
             </MobileMeta>

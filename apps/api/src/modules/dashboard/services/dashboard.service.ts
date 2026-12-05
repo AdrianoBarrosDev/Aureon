@@ -191,6 +191,9 @@ export class DashboardService {
         total_expenses_paid_cents: financeSummary.monthly_summary.total_expenses_paid_cents,
         total_expenses_pending_cents: financeSummary.monthly_summary.total_expenses_pending_cents,
         monthly_balance_cents: financeSummary.monthly_summary.monthly_balance_cents,
+        open_invoices_total_cents: financeSummary.open_invoices_total_cents,
+        monthly_account_expenses_cents: financeSummary.monthly_account_expenses_cents,
+        monthly_card_expenses_cents: financeSummary.monthly_card_expenses_cents,
       },
       dividends: {
         received_month_cents: dividendsUpcoming.metrics.total_received_month_cents,

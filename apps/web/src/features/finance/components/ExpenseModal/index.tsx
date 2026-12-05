@@ -1,9 +1,10 @@
 import { useEffect, useMemo } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { X } from 'lucide-react';
+import { CreditCard, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import styled from 'styled-components';
 import { Button } from '../../../../components/common/Button';
+import { useCreditCards } from '../../../credit-cards/hooks/useCreditCards';
 import {
   expenseFormSchema,
   formatCentsToBrlInput,
@@ -32,6 +33,7 @@ export interface ExpenseModalProps {
   isOpen: boolean;
   categories: FinancialCategory[];
   initialData?: Expense | null;
+  defaultCreditCardId?: string | null;
   isSubmitting?: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateExpensePayload) => Promise<void>;
@@ -64,14 +66,37 @@ const StatusOption = styled.button<{ $active: boolean; $tone: 'paid' | 'pending'
   cursor: pointer;
 `;
 
+const CardInfoBox = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background-color: ${({ theme }) => theme.colors.accentSoft};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  color: ${({ theme }) => theme.colors.primary};
+  font-size: 0.8125rem;
+`;
+
 function getTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function predictInvoiceMonth(expenseDate: string, closingDay: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) return '';
+  const year = Number(expenseDate.slice(0, 4));
+  const month = Number(expenseDate.slice(5, 7));
+  const day = Number(expenseDate.slice(8, 10));
+  const offset = day >= closingDay ? 1 : 0;
+  const dt = new Date(Date.UTC(year, month - 1 + offset, 1));
+  return `${String(dt.getUTCMonth() + 1).padStart(2, '0')}/${dt.getUTCFullYear()}`;
 }
 
 export function ExpenseModal({
   isOpen,
   categories,
   initialData,
+  defaultCreditCardId = null,
   isSubmitting = false,
   onClose,
   onSubmit,
@@ -81,6 +106,8 @@ export function ExpenseModal({
     [categories],
   );
   const defaultCategoryId = expenseCategories[0]?.id ?? '';
+  const cardsQuery = useCreditCards();
+  const cards = cardsQuery.data?.cards ?? [];
 
   const {
     register,
@@ -100,10 +127,15 @@ export function ExpenseModal({
       due_date: '',
       recurrence: 'none',
       notes: '',
+      credit_card_id: defaultCreditCardId ?? '',
+      installments: 1,
     },
   });
 
   const paymentStatus = watch('payment_status');
+  const selectedCardId = watch('credit_card_id');
+  const expenseDate = watch('expense_date');
+  const selectedCard = cards.find((c) => c.id === selectedCardId) ?? null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -117,6 +149,8 @@ export function ExpenseModal({
         due_date: initialData.due_date ?? '',
         recurrence: initialData.recurrence,
         notes: initialData.notes ?? '',
+        credit_card_id: initialData.credit_card_id ?? '',
+        installments: initialData.installment_total ?? 1,
       });
     } else {
       reset({
@@ -124,27 +158,32 @@ export function ExpenseModal({
         description: '',
         amount_display: '',
         expense_date: getTodayIso(),
-        payment_status: 'paid',
+        payment_status: defaultCreditCardId ? 'pending' : 'paid',
         due_date: '',
         recurrence: 'none',
         notes: '',
+        credit_card_id: defaultCreditCardId ?? '',
+        installments: 1,
       });
     }
-  }, [isOpen, initialData, reset, defaultCategoryId]);
+  }, [isOpen, initialData, reset, defaultCategoryId, defaultCreditCardId]);
 
   if (!isOpen) return null;
 
   const handleFormSubmit = async (values: ExpenseFormValues) => {
+    const cardId = values.credit_card_id?.trim() ? values.credit_card_id.trim() : null;
     await onSubmit({
       category_id: values.category_id,
       description: values.description.trim(),
       amount_cents: parseBrlToCents(values.amount_display),
       expense_date: values.expense_date,
-      payment_status: values.payment_status,
+      payment_status: cardId ? 'pending' : values.payment_status,
       due_date:
-        values.payment_status === 'pending' && values.due_date ? values.due_date : null,
+        !cardId && values.payment_status === 'pending' && values.due_date ? values.due_date : null,
       recurrence: values.recurrence,
       notes: values.notes?.trim() || null,
+      credit_card_id: cardId,
+      installments: cardId && !initialData ? (values.installments ?? 1) : undefined,
     });
     onClose();
   };
@@ -195,34 +234,73 @@ export function ExpenseModal({
             </Field>
           </RowFields>
 
-          <Field>
-            <Label>Status do Pagamento</Label>
-            <SwitchRow>
-              <StatusOption
-                type="button"
-                $active={paymentStatus === 'paid'}
-                $tone="paid"
-                onClick={() => setValue('payment_status', 'paid', { shouldValidate: true })}
-              >
-                Pago
-              </StatusOption>
-              <StatusOption
-                type="button"
-                $active={paymentStatus === 'pending'}
-                $tone="pending"
-                onClick={() => setValue('payment_status', 'pending', { shouldValidate: true })}
-              >
-                Pendente
-              </StatusOption>
-            </SwitchRow>
-          </Field>
-
-          {paymentStatus === 'pending' && (
+          <RowFields>
             <Field>
-              <Label htmlFor="expense-due-date">Data de Vencimento (opcional)</Label>
-              <Input id="expense-due-date" type="date" {...register('due_date')} />
-              {errors.due_date && <ErrorText>{errors.due_date.message}</ErrorText>}
+              <Label htmlFor="expense-card">Cartão de Crédito (opcional)</Label>
+              <Select id="expense-card" {...register('credit_card_id')}>
+                <option value="">Nenhum / À vista em conta</option>
+                {cards.map((card) => (
+                  <option key={card.id} value={card.id}>
+                    {card.name} (•••• {card.last_four})
+                  </option>
+                ))}
+              </Select>
             </Field>
+
+            {selectedCard && !initialData && (
+              <Field>
+                <Label htmlFor="expense-installments">Parcelas</Label>
+                <Select id="expense-installments" {...register('installments')}>
+                  {Array.from({ length: 24 }, (_, idx) => idx + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '1x (À vista no cartão)' : `${n}x`}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+          </RowFields>
+
+          {selectedCard ? (
+            <CardInfoBox>
+              <CreditCard size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span>
+                1ª fatura prevista: <strong>{predictInvoiceMonth(expenseDate, selectedCard.closing_day)}</strong>{' '}
+                (fecha dia {selectedCard.closing_day}). Não debita do caixa até o pagamento da fatura.
+              </span>
+            </CardInfoBox>
+          ) : (
+            <>
+              <Field>
+                <Label>Status do Pagamento</Label>
+                <SwitchRow>
+                  <StatusOption
+                    type="button"
+                    $active={paymentStatus === 'paid'}
+                    $tone="paid"
+                    onClick={() => setValue('payment_status', 'paid', { shouldValidate: true })}
+                  >
+                    Pago
+                  </StatusOption>
+                  <StatusOption
+                    type="button"
+                    $active={paymentStatus === 'pending'}
+                    $tone="pending"
+                    onClick={() => setValue('payment_status', 'pending', { shouldValidate: true })}
+                  >
+                    Pendente
+                  </StatusOption>
+                </SwitchRow>
+              </Field>
+
+              {paymentStatus === 'pending' && (
+                <Field>
+                  <Label htmlFor="expense-due-date">Data de Vencimento (opcional)</Label>
+                  <Input id="expense-due-date" type="date" {...register('due_date')} />
+                  {errors.due_date && <ErrorText>{errors.due_date.message}</ErrorText>}
+                </Field>
+              )}
+            </>
           )}
 
           <RowFields>

@@ -51,6 +51,9 @@ export interface DashboardSummaryResponse {
     total_expenses_paid_cents: number;
     total_expenses_pending_cents: number;
     monthly_balance_cents: number;
+    open_invoices_total_cents: number;
+    monthly_account_expenses_cents: number;
+    monthly_card_expenses_cents: number;
   };
   dividends: {
     received_month_cents: number;

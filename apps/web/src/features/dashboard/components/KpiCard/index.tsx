@@ -56,7 +56,7 @@ const IconBadge = styled.span<{ $tone: KpiTone }>`
         return 'rgba(148, 163, 184, 0.14)';
       case 'primary':
       default:
-        return 'rgba(59, 130, 246, 0.14)';
+        return theme.colors.primarySoft;
     }
   }};
   color: ${({ theme, $tone }) => {

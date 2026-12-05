@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../../core/errors/app-error.js';
 import {
@@ -6,6 +7,14 @@ import {
 } from '../../../core/financial-engine/cash-flow.js';
 import type { AvailableCashResult, MonthlySummaryResult } from '../../../core/financial-engine/types.js';
 import { getDatabase, runTransaction } from '../../../database/connection.js';
+import { CreditCardRepository } from '../../credit-cards/repositories/credit-card.repository.js';
+import { InvoiceRepository } from '../../credit-cards/repositories/invoice.repository.js';
+import {
+  addMonthsToYearMonth,
+  clampDayInMonth,
+  computeInvoiceDates,
+  resolveInvoiceMonthForExpense,
+} from '../../credit-cards/services/credit-card.service.js';
 import {
   CashTransactionRepository,
   type CashTransactionFilterOptions,
@@ -47,6 +56,9 @@ export interface FinanceSummaryResponse {
   available_cash: AvailableCashResult;
   monthly_summary: MonthlySummaryResult;
   last_6_months: MonthlyChartPoint[];
+  open_invoices_total_cents: number;
+  monthly_account_expenses_cents: number;
+  monthly_card_expenses_cents: number;
 }
 
 const MONTH_ABBR_PT = [
@@ -69,12 +81,16 @@ export class FinanceService {
   private readonly incomeRepo: IncomeRepository;
   private readonly expenseRepo: ExpenseRepository;
   private readonly cashTransactionRepo: CashTransactionRepository;
+  private readonly creditCardRepo: CreditCardRepository;
+  private readonly invoiceRepo: InvoiceRepository;
 
   constructor(private readonly db: DatabaseSync = getDatabase()) {
     this.categoryRepo = new CategoryRepository(db);
     this.incomeRepo = new IncomeRepository(db);
     this.expenseRepo = new ExpenseRepository(db);
     this.cashTransactionRepo = new CashTransactionRepository(db);
+    this.creditCardRepo = new CreditCardRepository(db);
+    this.invoiceRepo = new InvoiceRepository(db);
   }
 
   private assertCategoryExists(categoryId: string, expectedType?: CategoryType): FinancialCategory {
@@ -213,6 +229,72 @@ export class FinanceService {
   createExpense(dto: CreateExpenseDTO): Expense {
     this.assertCategoryExists(dto.category_id, 'expense');
 
+    if (dto.credit_card_id) {
+      const card = this.creditCardRepo.findById(dto.credit_card_id);
+      if (!card) {
+        throw AppError.notFound('Cartão de crédito não encontrado', 'CREDIT_CARD_NOT_FOUND');
+      }
+
+      const baseInvoiceMonth =
+        dto.invoice_month ?? resolveInvoiceMonthForExpense(dto.expense_date, card.closing_day);
+      const installments = Math.max(1, dto.installments ?? 1);
+
+      return runTransaction(() => {
+        if (installments === 1) {
+          const { due_date } = computeInvoiceDates(baseInvoiceMonth, card.closing_day, card.due_day);
+          return this.expenseRepo.create({
+            ...dto,
+            payment_status: 'pending',
+            invoice_month: baseInvoiceMonth,
+            due_date,
+            installment_group_id: null,
+            installment_number: null,
+            installment_total: null,
+          });
+        }
+
+        const groupId = randomUUID();
+        const baseAmount = Math.floor(dto.amount_cents / installments);
+        const remainder = dto.amount_cents - baseAmount * installments;
+        const baseYear = Number(dto.expense_date.slice(0, 4));
+        const baseMonth = Number(dto.expense_date.slice(5, 7));
+        const baseDay = Number(dto.expense_date.slice(8, 10));
+
+        let firstExpense: Expense | null = null;
+        for (let i = 0; i < installments; i++) {
+          const invoiceMonth = addMonthsToYearMonth(baseInvoiceMonth, i);
+          const { due_date } = computeInvoiceDates(invoiceMonth, card.closing_day, card.due_day);
+          const shiftedYm = addMonthsToYearMonth(
+            `${baseYear}-${String(baseMonth).padStart(2, '0')}`,
+            i,
+          );
+          const [sy, sm] = shiftedYm.split('-').map(Number);
+          const installmentDate = clampDayInMonth(sy ?? baseYear, sm ?? baseMonth, baseDay);
+          const amountCents = i === 0 ? baseAmount + remainder : baseAmount;
+
+          const created = this.expenseRepo.create({
+            ...dto,
+            amount_cents: amountCents,
+            expense_date: installmentDate,
+            payment_status: 'pending',
+            invoice_month: invoiceMonth,
+            due_date,
+            installment_group_id: groupId,
+            installment_number: i + 1,
+            installment_total: installments,
+          });
+          if (i === 0) {
+            firstExpense = created;
+          }
+        }
+
+        if (!firstExpense) {
+          throw new Error('Falha ao criar parcelas no cartão');
+        }
+        return firstExpense;
+      }, this.db);
+    }
+
     return runTransaction(() => {
       const expense = this.expenseRepo.create(dto);
       if (expense.payment_status === 'paid') {
@@ -245,9 +327,9 @@ export class FinanceService {
         throw AppError.notFound('Despesa não encontrada', 'EXPENSE_NOT_FOUND');
       }
 
-      // Remove lançamento anterior e recria apenas se estiver paga (RN-005)
+      // Remove lançamento anterior e recria apenas se estiver paga e não pertencer a cartão (RN-005)
       this.cashTransactionRepo.deleteByReference('expense', id);
-      if (updated.payment_status === 'paid') {
+      if (updated.payment_status === 'paid' && !updated.credit_card_id) {
         this.cashTransactionRepo.create({
           transaction_type: 'outflow',
           amount_cents: updated.amount_cents,
@@ -332,10 +414,27 @@ export class FinanceService {
       });
     }
 
+    const targetPrefix = `${targetYear}-${String(targetMonth).padStart(2, '0')}`;
+    let monthlyAccountExpensesCents = 0;
+    let monthlyCardExpensesCents = 0;
+    for (const exp of allExpenses) {
+      if (!exp.expense_date.startsWith(targetPrefix)) continue;
+      if (exp.credit_card_id) {
+        monthlyCardExpensesCents += exp.amount_cents;
+      } else {
+        monthlyAccountExpensesCents += exp.amount_cents;
+      }
+    }
+
+    const openInvoicesTotalCents = this.invoiceRepo.sumAllPendingCreditCardExpenses();
+
     return {
       available_cash: availableCash,
       monthly_summary: monthlySummary,
       last_6_months: last6Months,
+      open_invoices_total_cents: openInvoicesTotalCents,
+      monthly_account_expenses_cents: monthlyAccountExpensesCents,
+      monthly_card_expenses_cents: monthlyCardExpensesCents,
     };
   }
 }

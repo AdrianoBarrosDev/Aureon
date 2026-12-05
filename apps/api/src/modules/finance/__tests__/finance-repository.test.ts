@@ -110,6 +110,12 @@ describe('Finance Repositories', () => {
     const sql = fs.readFileSync(migrationPath, 'utf-8');
     db.exec(sql);
 
+    const ccMigrationPath = path.resolve(
+      __dirname,
+      '../../../database/migrations/007_credit_cards_tables.sql',
+    );
+    db.exec(fs.readFileSync(ccMigrationPath, 'utf-8'));
+
     categoryRepo = new CategoryRepository(db);
     incomeRepo = new IncomeRepository(db);
     expenseRepo = new ExpenseRepository(db);

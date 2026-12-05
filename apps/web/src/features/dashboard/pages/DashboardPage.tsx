@@ -1,8 +1,27 @@
 import { useEffect, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Eye,
+  EyeOff,
+  Plus,
+  TrendingUp,
+} from 'lucide-react';
 import styled from 'styled-components';
 import { Button } from '../../../components/common/Button';
+import { Card } from '../../../components/common/Card';
 import { LoadingState } from '../../../components/common/LoadingState';
+import { CreditCardVisual } from '../../credit-cards/components/CreditCardVisual';
+import {
+  useCreditCardAlerts,
+  useCreditCardMutations,
+  useCreditCards,
+} from '../../credit-cards/hooks/useCreditCards';
 import { AssetAllocationChart } from '../components/AssetAllocationChart';
 import { DashboardKpiCards } from '../components/DashboardKpiCards';
 import { MonthlyOperationalSummary } from '../components/MonthlyOperationalSummary';
@@ -12,6 +31,7 @@ import { UpcomingEventsWidget } from '../components/UpcomingEventsWidget';
 import { useDashboardEvents, useDashboardEvolution } from '../hooks/useDashboardEvolution';
 import { useDashboardSummary } from '../hooks/useDashboardSummary';
 import type { DashboardPeriod } from '../types';
+import { formatCentsToBRL } from '../utils/formatters';
 
 const PRIVACY_STORAGE_KEY = 'aureon:dashboard:privacy';
 
@@ -47,10 +67,45 @@ const Subtitle = styled.p`
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
-const ChartsGrid = styled.div`
+const AlertBanner = styled.div<{ $overdue: boolean }>`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  background-color: ${({ theme, $overdue }) =>
+    $overdue ? theme.colors.expenseSoft : theme.colors.warningSoft};
+  border: 1px solid
+    ${({ theme, $overdue }) => ($overdue ? theme.colors.expense : theme.colors.warning)};
+  color: ${({ theme }) => theme.colors.textPrimary};
+`;
+
+const AlertMessage = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+`;
+
+const AlertActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+`;
+
+const BentoGrid = styled.div`
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: 320px minmax(0, 1.7fr) 320px;
   gap: ${({ theme }) => theme.spacing.lg};
+  align-items: start;
+
+  @media (max-width: 1280px) {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
 
   ${({ theme }) => theme.media.tablet} {
     grid-template-columns: 1fr;
@@ -61,17 +116,110 @@ const ChartsGrid = styled.div`
   }
 `;
 
-const WidgetsGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+const ColumnStack = styled.div`
+  display: flex;
+  flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+  min-width: 0;
+`;
 
-  @media (max-width: 1200px) {
+const RightColumnStack = styled(ColumnStack)`
+  @media (max-width: 1280px) {
+    grid-column: 1 / -1;
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  ${({ theme }) => theme.media.tablet} {
+    grid-template-columns: 1fr;
   }
 
   ${({ theme }) => theme.media.mobile} {
     grid-template-columns: 1fr;
+  }
+`;
+
+const CardCarouselHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+`;
+
+const SectionLabel = styled.h2`
+  font-size: 1rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.colors.textPrimary};
+`;
+
+const CarouselNav = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+`;
+
+const CircleNavBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surface};
+  color: ${({ theme }) => theme.colors.textPrimary};
+  cursor: pointer;
+
+  &:hover {
+    background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  }
+`;
+
+const EmptyCardBox = styled.button`
+  width: 100%;
+  min-height: 180px;
+  border-radius: 20px;
+  border: 2px dashed ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surface};
+  color: ${({ theme }) => theme.colors.textSecondary};
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: ${({ theme }) => theme.colors.primary};
+    color: ${({ theme }) => theme.colors.primary};
+  }
+`;
+
+const QuickActionsGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+`;
+
+const QuickActionBtn = styled.button`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  color: ${({ theme }) => theme.colors.primary};
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    background-color: ${({ theme }) => theme.colors.accentSoft};
+    border-color: ${({ theme }) => theme.colors.accent};
   }
 `;
 
@@ -85,7 +233,9 @@ const ErrorBanner = styled.div`
 `;
 
 export function DashboardPage() {
+  const navigate = useNavigate();
   const [period, setPeriod] = useState<DashboardPeriod>('6m');
+  const [cardIndex, setCardIndex] = useState(0);
   const [privacyMode, setPrivacyMode] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(PRIVACY_STORAGE_KEY) === 'true';
@@ -105,6 +255,9 @@ export function DashboardPage() {
   const summaryQuery = useDashboardSummary();
   const evolutionQuery = useDashboardEvolution(period);
   const eventsQuery = useDashboardEvents();
+  const cardsQuery = useCreditCards();
+  const alertsQuery = useCreditCardAlerts();
+  const { payInvoice } = useCreditCardMutations();
 
   if (summaryQuery.isLoading) {
     return <LoadingState message="Carregando visão consolidada do patrimônio..." />;
@@ -119,13 +272,17 @@ export function DashboardPage() {
   }
 
   const summary = summaryQuery.data;
+  const cards = cardsQuery.data?.cards ?? [];
+  const activeCard = cards.length > 0 ? cards[cardIndex % cards.length] : null;
+  const alerts = alertsQuery.data ?? [];
+  const topAlert = alerts[0] ?? null;
 
   return (
     <PageWrapper>
       <PageHeader>
         <TitleBlock>
           <Title>Dashboard</Title>
-          <Subtitle>Visão consolidada do patrimônio, fluxo de caixa e dividendos</Subtitle>
+          <Subtitle>Visão consolidada do patrimônio, cartões, fluxo de caixa e dividendos</Subtitle>
         </TitleBlock>
 
         <Button
@@ -138,28 +295,129 @@ export function DashboardPage() {
         </Button>
       </PageHeader>
 
-      <DashboardKpiCards summary={summary} privacyMode={privacyMode} />
+      {topAlert && (
+        <AlertBanner $overdue={topAlert.alert_status === 'overdue'}>
+          <AlertMessage>
+            <AlertTriangle size={18} />
+            <span>
+              {topAlert.alert_status === 'overdue'
+                ? `Atenção: Fatura ${topAlert.competence_month} do ${topAlert.card_name} vencida há ${Math.abs(topAlert.days_until_due)} dia(s) — ${formatCentsToBRL(topAlert.total_cents)}`
+                : `Lembrete: Fatura ${topAlert.competence_month} do ${topAlert.card_name} ${topAlert.days_until_due === 0 ? 'vence hoje' : `vence em ${topAlert.days_until_due} dia(s)`} — ${formatCentsToBRL(topAlert.total_cents)}`}
+              {alerts.length > 1 ? ` (+${alerts.length - 1} alerta)` : ''}
+            </span>
+          </AlertMessage>
+          <AlertActions>
+            <Button size="sm" variant="secondary" onClick={() => navigate('/cards')}>
+              Ver faturas
+            </Button>
+            <Button
+              size="sm"
+              disabled={payInvoice.isPending}
+              onClick={() => {
+                void payInvoice.mutateAsync({
+                  id: topAlert.credit_card_id,
+                  month: topAlert.competence_month,
+                });
+              }}
+            >
+              Marcar como paga
+            </Button>
+          </AlertActions>
+        </AlertBanner>
+      )}
 
-      <ChartsGrid>
-        <PatrimonyEvolutionChart
-          evolution={evolutionQuery.data}
-          period={period}
-          onPeriodChange={setPeriod}
-          privacyMode={privacyMode}
-          isLoading={evolutionQuery.isLoading}
-        />
+      <BentoGrid>
+        <ColumnStack>
+          <div>
+            <CardCarouselHeader>
+              <SectionLabel>Meus Cartões</SectionLabel>
+              {cards.length > 1 && (
+                <CarouselNav>
+                  <CircleNavBtn
+                    type="button"
+                    aria-label="Cartão anterior"
+                    onClick={() => setCardIndex((prev) => (prev - 1 + cards.length) % cards.length)}
+                  >
+                    <ChevronLeft size={15} />
+                  </CircleNavBtn>
+                  <CircleNavBtn
+                    type="button"
+                    aria-label="Próximo cartão"
+                    onClick={() => setCardIndex((prev) => (prev + 1) % cards.length)}
+                  >
+                    <ChevronRight size={15} />
+                  </CircleNavBtn>
+                </CarouselNav>
+              )}
+            </CardCarouselHeader>
 
-        <AssetAllocationChart allocation={summary.allocation} privacyMode={privacyMode} />
-      </ChartsGrid>
+            {activeCard ? (
+              <CreditCardVisual
+                card={activeCard}
+                privacyMode={privacyMode}
+                isPaying={payInvoice.isPending}
+                onSelect={() => navigate('/cards')}
+                onPayInvoice={() => {
+                  void payInvoice.mutateAsync({
+                    id: activeCard.id,
+                    month: activeCard.current_invoice.competence_month,
+                  });
+                }}
+              />
+            ) : (
+              <EmptyCardBox type="button" onClick={() => navigate('/cards')}>
+                <Plus size={22} />
+                <span>Cadastrar Cartão de Crédito</span>
+              </EmptyCardBox>
+            )}
+          </div>
 
-      <WidgetsGrid>
-        <MonthlyOperationalSummary monthly={summary.monthly_operational} privacyMode={privacyMode} />
-        <UpcomingEventsWidget
-          events={eventsQuery.data?.events ?? []}
-          privacyMode={privacyMode}
-        />
-        <TopAssetsWidget assets={summary.top_assets} privacyMode={privacyMode} />
-      </WidgetsGrid>
+          <Card title="Ações Rápidas">
+            <QuickActionsGrid>
+              <QuickActionBtn type="button" onClick={() => navigate('/finances')}>
+                <ArrowDownCircle size={16} />
+                <span>Nova Despesa</span>
+              </QuickActionBtn>
+              <QuickActionBtn type="button" onClick={() => navigate('/finances')}>
+                <ArrowUpCircle size={16} />
+                <span>Nova Receita</span>
+              </QuickActionBtn>
+              <QuickActionBtn type="button" onClick={() => navigate('/cards')}>
+                <CreditCard size={16} />
+                <span>Cartões</span>
+              </QuickActionBtn>
+              <QuickActionBtn type="button" onClick={() => navigate('/investments')}>
+                <TrendingUp size={16} />
+                <span>Investir</span>
+              </QuickActionBtn>
+            </QuickActionsGrid>
+          </Card>
+
+          <MonthlyOperationalSummary monthly={summary.monthly_operational} privacyMode={privacyMode} />
+        </ColumnStack>
+
+        <ColumnStack>
+          <DashboardKpiCards summary={summary} privacyMode={privacyMode} />
+
+          <PatrimonyEvolutionChart
+            evolution={evolutionQuery.data}
+            period={period}
+            onPeriodChange={setPeriod}
+            privacyMode={privacyMode}
+            isLoading={evolutionQuery.isLoading}
+          />
+
+          <UpcomingEventsWidget
+            events={eventsQuery.data?.events ?? []}
+            privacyMode={privacyMode}
+          />
+        </ColumnStack>
+
+        <RightColumnStack>
+          <AssetAllocationChart allocation={summary.allocation} privacyMode={privacyMode} />
+          <TopAssetsWidget assets={summary.top_assets} privacyMode={privacyMode} />
+        </RightColumnStack>
+      </BentoGrid>
     </PageWrapper>
   );
 }

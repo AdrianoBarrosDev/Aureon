@@ -56,6 +56,13 @@ export const createExpenseSchema = z.object({
   payment_status: z.enum(['pending', 'paid']).default('paid'),
   recurrence: z.enum(['none', 'monthly', 'yearly']).default('none'),
   notes: z.string().trim().optional().nullable(),
+  credit_card_id: z.string().trim().min(1).optional().nullable(),
+  invoice_month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Mês da fatura deve estar no formato AAAA-MM')
+    .optional()
+    .nullable(),
+  installments: z.number().int().min(1).max(24).optional(),
 });
 
 export const updateExpenseSchema = createExpenseSchema.partial();

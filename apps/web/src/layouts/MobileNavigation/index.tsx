@@ -1,11 +1,12 @@
 import { NavLink } from 'react-router-dom';
-import { Coins, LayoutDashboard, Settings, TrendingUp, Wallet } from 'lucide-react';
+import { Coins, CreditCard, LayoutDashboard, Settings, TrendingUp, Wallet } from 'lucide-react';
 import styled from 'styled-components';
 
 const mobileNavItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/finances', label: 'Finanças', icon: Wallet },
-  { to: '/investments', label: 'Investimentos', icon: TrendingUp },
+  { to: '/cards', label: 'Cartões', icon: CreditCard },
+  { to: '/investments', label: 'Invest.', icon: TrendingUp },
   { to: '/dividends', label: 'Proventos', icon: Coins },
   { to: '/settings', label: 'Ajustes', icon: Settings },
 ];
@@ -47,7 +48,8 @@ const NavItem = styled(NavLink)`
 
   &.active {
     color: ${({ theme }) => theme.colors.primary};
-    background-color: rgba(59, 130, 246, 0.12);
+    background-color: ${({ theme }) => theme.colors.accentSoft};
+    font-weight: 700;
   }
 `;
 

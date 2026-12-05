@@ -106,7 +106,7 @@ export function MonthlyOperationalSummary({
         </Row>
 
         <Row>
-          <LabelGroup $color="#3B82F6">
+          <LabelGroup $color="#133C2E">
             <Scale size={17} />
             <span>Saldo Operacional</span>
           </LabelGroup>

@@ -1,0 +1,113 @@
+import type { NextFunction, Request, Response } from 'express';
+import { AppError } from '../../../core/errors/app-error.js';
+import { sendSuccess } from '../../../utils/response.js';
+import {
+  createCreditCardSchema,
+  MONTH_REGEX,
+  payInvoiceSchema,
+  updateCreditCardSchema,
+} from '../schemas/credit-card.schema.js';
+import { CreditCardService } from '../services/credit-card.service.js';
+
+function requireParamId(req: Request): string {
+  const id = req.params.id;
+  if (!id || typeof id !== 'string' || id.trim().length === 0) {
+    throw AppError.badRequest('ID do cartão é obrigatório', 'INVALID_ID');
+  }
+  return id;
+}
+
+function requireParamMonth(req: Request): string {
+  const month = req.params.month;
+  if (!month || typeof month !== 'string' || !MONTH_REGEX.test(month)) {
+    throw AppError.badRequest('Mês da fatura deve estar no formato YYYY-MM', 'INVALID_MONTH');
+  }
+  return month;
+}
+
+export class CreditCardController {
+  constructor(private readonly service = new CreditCardService()) {}
+
+  listCards = (_req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const data = this.service.listCards();
+      sendSuccess(res, data);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listAlerts = (_req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const alerts = this.service.listAlerts();
+      sendSuccess(res, alerts);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  createCard = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const parsed = createCreditCardSchema.parse(req.body);
+      const card = this.service.createCard(parsed);
+      sendSuccess(res, card, 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateCard = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const parsed = updateCreditCardSchema.parse(req.body);
+      const card = this.service.updateCard(id, parsed);
+      sendSuccess(res, card);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteCard = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      this.service.deleteCard(id);
+      sendSuccess(res, { deleted: true });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getInvoice = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const month = requireParamMonth(req);
+      const details = this.service.getInvoiceDetails(id, month);
+      sendSuccess(res, details);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  payInvoice = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const month = requireParamMonth(req);
+      const parsed = payInvoiceSchema.parse(req.body ?? {});
+      const details = this.service.payInvoice(id, month, parsed);
+      sendSuccess(res, details);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  reopenInvoice = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const month = requireParamMonth(req);
+      const details = this.service.reopenInvoice(id, month);
+      sendSuccess(res, details);
+    } catch (error) {
+      next(error);
+    }
+  };
+}

@@ -1,0 +1,283 @@
+import Decimal from 'decimal.js';
+import { AlertTriangle, CheckCircle2, Clock, Wifi } from 'lucide-react';
+import styled from 'styled-components';
+import { formatCurrency } from '@aureon/shared';
+import type { CreditCardBrand, CreditCardWithSummary } from '../../types';
+
+export interface CreditCardVisualProps {
+  card: CreditCardWithSummary;
+  privacyMode?: boolean;
+  selected?: boolean;
+  isPaying?: boolean;
+  onSelect?: () => void;
+  onPayInvoice?: () => void;
+}
+
+const BRAND_LABELS: Record<CreditCardBrand, string> = {
+  mastercard: 'Mastercard',
+  visa: 'Visa',
+  elo: 'Elo',
+  amex: 'Amex',
+  other: 'Cartão',
+};
+
+const CardShell = styled.div<{ $baseColor?: string; $selected?: boolean; $clickable?: boolean }>`
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 20px;
+  color: #ffffff;
+  background: ${({ $baseColor }) =>
+    $baseColor && $baseColor !== '#133C2E'
+      ? `linear-gradient(135deg, ${$baseColor} 0%, #0F2E23 100%)`
+      : 'linear-gradient(135deg, #133C2E 0%, #1D5441 100%)'};
+  box-shadow: ${({ $selected }) =>
+    $selected
+      ? '0 12px 28px rgba(19, 60, 46, 0.28), 0 0 0 3px #B9F36B'
+      : '0 10px 24px rgba(19, 60, 46, 0.18)'};
+  cursor: ${({ $clickable }) => ($clickable ? 'pointer' : 'default')};
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  overflow: hidden;
+  min-height: 215px;
+
+  &:hover {
+    transform: ${({ $clickable }) => ($clickable ? 'translateY(-2px)' : 'none')};
+  }
+`;
+
+const TopRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+`;
+
+const BrandTag = styled.span`
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.85);
+`;
+
+const RightIcons = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+`;
+
+const AlertPill = styled.span<{ $status: 'paid' | 'overdue' | 'due_soon' | 'open' }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  background-color: ${({ $status }) => {
+    if ($status === 'overdue') return '#DC2626';
+    if ($status === 'due_soon') return '#F59E0B';
+    if ($status === 'paid') return '#B9F36B';
+    return 'rgba(255, 255, 255, 0.16)';
+  }};
+  color: ${({ $status }) => {
+    if ($status === 'paid') return '#133C2E';
+    if ($status === 'due_soon') return '#112A22';
+    return '#FFFFFF';
+  }};
+`;
+
+const MiddleRow = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+`;
+
+const CardName = styled.div`
+  font-size: 1rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+`;
+
+const LastFour = styled.span`
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.75);
+  letter-spacing: 0.08em;
+`;
+
+const InvoiceLabel = styled.span`
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.72);
+  margin-top: 4px;
+`;
+
+const InvoiceAmount = styled.div`
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+`;
+
+const LimitBarTrack = styled.div`
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+`;
+
+const LimitBarFill = styled.div<{ $percent: number; $high: boolean }>`
+  height: 100%;
+  width: ${({ $percent }) => `${Math.min(100, Math.max(0, $percent))}%`};
+  border-radius: 9999px;
+  background-color: ${({ $high }) => ($high ? '#F59E0B' : '#B9F36B')};
+  transition: width 0.25s ease;
+`;
+
+const BottomRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+`;
+
+const DatesGroup = styled.div`
+  display: flex;
+  gap: 14px;
+  font-size: 0.6875rem;
+  color: rgba(255, 255, 255, 0.78);
+
+  strong {
+    display: block;
+    font-size: 0.75rem;
+    color: #ffffff;
+  }
+`;
+
+const PayButton = styled.button`
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: none;
+  background-color: #b9f36b;
+  color: #133c2e;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+
+  &:hover:not(:disabled) {
+    filter: brightness(0.95);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+`;
+
+function formatShortDate(isoDate: string): string {
+  const [, m, d] = isoDate.split('-');
+  return `${d}/${m}`;
+}
+
+function formatCents(cents: number): string {
+  return formatCurrency(new Decimal(cents).div(100).toNumber());
+}
+
+export function CreditCardVisual({
+  card,
+  privacyMode = false,
+  selected = false,
+  isPaying = false,
+  onSelect,
+  onPayInvoice,
+}: CreditCardVisualProps) {
+  const { current_invoice: inv } = card;
+  const usedPercent =
+    card.limit_cents > 0 ? Math.round((card.used_limit_cents / card.limit_cents) * 100) : 0;
+
+  const alertText =
+    inv.alert_status === 'paid'
+      ? 'Paga'
+      : inv.alert_status === 'overdue'
+        ? `Vencida (${Math.abs(inv.days_until_due)}d)`
+        : inv.alert_status === 'due_soon'
+          ? inv.days_until_due === 0
+            ? 'Vence hoje'
+            : `Vence em ${inv.days_until_due}d`
+          : 'Aberta';
+
+  return (
+    <CardShell
+      $baseColor={card.color}
+      $selected={selected}
+      $clickable={Boolean(onSelect)}
+      onClick={onSelect}
+    >
+      <TopRow>
+        <BrandTag>{BRAND_LABELS[card.brand]}</BrandTag>
+        <RightIcons>
+          <AlertPill $status={inv.alert_status}>
+            {inv.alert_status === 'paid' ? (
+              <CheckCircle2 size={12} />
+            ) : inv.alert_status === 'open' ? (
+              <Clock size={12} />
+            ) : (
+              <AlertTriangle size={12} />
+            )}
+            {alertText}
+          </AlertPill>
+          <Wifi size={18} style={{ transform: 'rotate(90deg)', opacity: 0.8 }} />
+        </RightIcons>
+      </TopRow>
+
+      <MiddleRow>
+        <CardName>
+          <span>{card.name}</span>
+          <LastFour>•••• {card.last_four}</LastFour>
+        </CardName>
+        <InvoiceLabel>Fatura atual ({inv.competence_month})</InvoiceLabel>
+        <InvoiceAmount>
+          {privacyMode ? 'R$ ••••••' : formatCents(inv.total_cents)}
+        </InvoiceAmount>
+      </MiddleRow>
+
+      <LimitBarTrack title={`Limite utilizado: ${usedPercent}%`}>
+        <LimitBarFill $percent={usedPercent} $high={usedPercent >= 80} />
+      </LimitBarTrack>
+
+      <BottomRow>
+        <DatesGroup>
+          <div>
+            FECH.
+            <strong>{formatShortDate(inv.closing_date)}</strong>
+          </div>
+          <div>
+            VENC.
+            <strong>{formatShortDate(inv.due_date)}</strong>
+          </div>
+        </DatesGroup>
+
+        {onPayInvoice && inv.status === 'open' && inv.total_cents > 0 && (
+          <PayButton
+            type="button"
+            disabled={isPaying}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPayInvoice();
+            }}
+          >
+            {isPaying ? 'Pagando...' : 'Marcar como paga'}
+          </PayButton>
+        )}
+      </BottomRow>
+    </CardShell>
+  );
+}
