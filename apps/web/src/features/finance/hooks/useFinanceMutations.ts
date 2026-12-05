@@ -3,16 +3,21 @@ import { financeApi } from '../services/finance-api';
 import type {
   CreateExpensePayload,
   CreateIncomePayload,
+  DeleteRecurrenceScope,
   UpdateExpensePayload,
   UpdateIncomePayload,
 } from '../types';
 import { financeQueryKeys } from './useFinance';
+
+type DeleteMutationInput = string | { id: string; scope?: DeleteRecurrenceScope };
 
 export function useFinanceMutations() {
   const queryClient = useQueryClient();
 
   const invalidateFinance = () => {
     void queryClient.invalidateQueries({ queryKey: financeQueryKeys.all });
+    void queryClient.invalidateQueries({ queryKey: ['credit-cards'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
   const createIncome = useMutation({
@@ -27,7 +32,11 @@ export function useFinanceMutations() {
   });
 
   const deleteIncome = useMutation({
-    mutationFn: (id: string) => financeApi.deleteIncome(id),
+    mutationFn: (input: DeleteMutationInput) => {
+      const id = typeof input === 'string' ? input : input.id;
+      const scope = typeof input === 'string' ? 'single' : (input.scope ?? 'single');
+      return financeApi.deleteIncome(id, scope);
+    },
     onSuccess: invalidateFinance,
   });
 
@@ -43,7 +52,11 @@ export function useFinanceMutations() {
   });
 
   const deleteExpense = useMutation({
-    mutationFn: (id: string) => financeApi.deleteExpense(id),
+    mutationFn: (input: DeleteMutationInput) => {
+      const id = typeof input === 'string' ? input : input.id;
+      const scope = typeof input === 'string' ? 'single' : (input.scope ?? 'single');
+      return financeApi.deleteExpense(id, scope);
+    },
     onSuccess: invalidateFinance,
   });
 

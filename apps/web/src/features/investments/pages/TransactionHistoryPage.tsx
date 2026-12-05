@@ -6,10 +6,11 @@ import { Button } from '../../../components/common/Button';
 import { Card } from '../../../components/common/Card';
 import { LoadingState } from '../../../components/common/LoadingState';
 import { Input, Select } from '../../finance/components/modal-styles';
+import { EditTransactionModal } from '../components/EditTransactionModal';
 import { TransactionHistoryTable } from '../components/TransactionHistoryTable';
 import { useInvestmentMutations } from '../hooks/useInvestmentMutations';
 import { useAssets, useInvestmentTransactions } from '../hooks/usePortfolio';
-import type { InvestmentTransactionType } from '../types';
+import type { InvestmentTransactionType, InvestmentTransactionWithAsset } from '../types';
 
 const PageWrapper = styled.div`
   display: flex;
@@ -62,6 +63,7 @@ export function TransactionHistoryPage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [editingTx, setEditingTx] = useState<InvestmentTransactionWithAsset | null>(null);
 
   const assetsQuery = useAssets();
   const txQuery = useInvestmentTransactions({
@@ -96,9 +98,9 @@ export function TransactionHistoryPage() {
           <Subtitle>Todas as compras e vendas registradas na carteira.</Subtitle>
         </TitleBlock>
 
-        <Link to="/investments" style={{ textDecoration: 'none' }}>
+        <Link to="/stocks" style={{ textDecoration: 'none' }}>
           <Button variant="secondary" size="sm">
-            <ArrowLeft size={16} /> Voltar à Carteira
+            <ArrowLeft size={16} /> Voltar para Ações
           </Button>
         </Link>
       </PageHeader>
@@ -150,10 +152,21 @@ export function TransactionHistoryPage() {
           <TransactionHistoryTable
             transactions={txQuery.data ?? []}
             isDeleting={mutations.deleteTransaction.isPending}
+            onEdit={setEditingTx}
             onDelete={handleDelete}
           />
         )}
       </Card>
+
+      <EditTransactionModal
+        isOpen={Boolean(editingTx)}
+        transaction={editingTx}
+        isSubmitting={mutations.updateTransaction.isPending}
+        onClose={() => setEditingTx(null)}
+        onSubmit={async (id, payload) => {
+          await mutations.updateTransaction.mutateAsync({ id, payload });
+        }}
+      />
     </PageWrapper>
   );
 }

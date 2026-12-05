@@ -1,6 +1,7 @@
 export type CategoryType = 'income' | 'expense';
 export type RecurrenceType = 'none' | 'monthly' | 'yearly';
 export type PaymentStatus = 'pending' | 'paid';
+export type DeleteRecurrenceScope = 'single' | 'all';
 
 export interface FinancialCategory {
   id: string;
@@ -17,6 +18,7 @@ export interface Income {
   amount_cents: number;
   received_date: string;
   recurrence: RecurrenceType;
+  recurrence_rule_id?: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -31,6 +33,7 @@ export interface Expense {
   due_date: string | null;
   payment_status: PaymentStatus;
   recurrence: RecurrenceType;
+  recurrence_rule_id?: string | null;
   notes: string | null;
   credit_card_id: string | null;
   invoice_month: string | null;
@@ -111,6 +114,7 @@ export interface UnifiedTransactionItem {
   date: string;
   category_id: string;
   recurrence: RecurrenceType;
+  recurrence_rule_id?: string | null;
   payment_status?: PaymentStatus;
   due_date?: string | null;
   notes: string | null;

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
+  CandlestickChart,
   CheckCircle2,
   Coins,
   CreditCard,
@@ -27,6 +28,7 @@ const navItems = [
   { to: '/finances', label: 'Finanças', icon: Wallet },
   { to: '/cards', label: 'Cartões', icon: CreditCard },
   { to: '/investments', label: 'Investimentos', icon: TrendingUp },
+  { to: '/stocks', label: 'Ações', icon: CandlestickChart },
   { to: '/dividends', label: 'Proventos', icon: Coins },
   { to: '/settings', label: 'Ajustes', icon: Settings },
 ];
@@ -117,8 +119,8 @@ const TopBar = styled.header`
   align-items: center;
   justify-content: flex-end;
   gap: ${({ theme }) => theme.spacing.md};
-  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.lg} 0;
-  max-width: 1380px;
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.md} 0;
+  max-width: 1580px;
   width: 100%;
   margin: 0 auto;
 
@@ -300,8 +302,8 @@ const EmptyAlerts = styled.div`
 
 const Content = styled.main`
   flex: 1;
-  padding: ${({ theme }) => theme.spacing.lg};
-  max-width: 1380px;
+  padding: ${({ theme }) => theme.spacing.md};
+  max-width: 1580px;
   width: 100%;
   margin: 0 auto;
 

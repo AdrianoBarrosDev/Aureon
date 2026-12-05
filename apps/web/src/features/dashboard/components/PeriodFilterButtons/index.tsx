@@ -11,7 +11,6 @@ const PERIOD_OPTIONS: Array<{ value: DashboardPeriod; label: string }> = [
   { value: '3m', label: '3M' },
   { value: '6m', label: '6M' },
   { value: '12m', label: '1A' },
-  { value: 'current_year', label: 'ANO' },
   { value: 'all', label: 'TUDO' },
 ];
 

@@ -199,6 +199,71 @@ export class InvestmentService {
     }, this.db);
   }
 
+  updateTransaction(
+    id: string,
+    input: { transaction_date?: string; fees_cents?: number; notes?: string | null },
+  ): { transaction: InvestmentTransaction; position: InvestmentPosition } {
+    const existing = this.txRepo.findById(id);
+    if (!existing) {
+      throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
+    }
+
+    const asset = this.assetRepo.findById(existing.asset_id);
+    if (!asset) {
+      throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
+    }
+
+    return runTransaction(() => {
+      const updated = this.txRepo.update(id, input);
+      if (!updated) {
+        throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
+      }
+
+      const chronologicalTx = this.txRepo.findByAssetIdChronological(existing.asset_id);
+      const calculated = calculatePositionAndAveragePrice(chronologicalTx);
+
+      const position = this.positionRepo.upsertPosition({
+        asset_id: existing.asset_id,
+        quantity: calculated.quantity,
+        average_price_cents: calculated.average_price_cents,
+        total_cost_cents: calculated.total_cost_cents,
+        realized_pnl_cents: calculated.realized_pnl_cents,
+      });
+
+      const hadCashTx = this.db
+        .prepare(`SELECT id FROM cash_transactions WHERE reference_type = 'investment' AND reference_id = ? LIMIT 1`)
+        .get(id) as { id: string } | undefined;
+
+      if (hadCashTx) {
+        this.cashTxRepo.deleteByReference('investment', id);
+        const qty = new Decimal(updated.quantity);
+        const unitPrice = new Decimal(updated.unit_price_cents);
+        const fees = new Decimal(updated.fees_cents);
+        const cashAmountCents =
+          updated.transaction_type === 'buy'
+            ? qty.times(unitPrice).plus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()
+            : qty.times(unitPrice).minus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+
+        if (cashAmountCents > 0) {
+          this.cashTxRepo.create({
+            transaction_type:
+              updated.transaction_type === 'buy' ? 'investment_deposit' : 'investment_withdrawal',
+            amount_cents: cashAmountCents,
+            transaction_date: updated.transaction_date,
+            description:
+              updated.transaction_type === 'buy'
+                ? `Compra ${asset.ticker} (${updated.quantity})`
+                : `Venda ${asset.ticker} (${updated.quantity})`,
+            reference_type: 'investment',
+            reference_id: updated.id,
+          });
+        }
+      }
+
+      return { transaction: updated, position };
+    }, this.db);
+  }
+
   deleteTransaction(id: string): { deleted: boolean; position: InvestmentPosition } {
     const existing = this.txRepo.findById(id);
     if (!existing) {

@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import styled from 'styled-components';
 import { EmptyState } from '../../../../components/common/EmptyState';
 import { formatCentsToBRL } from '../../schemas/investment-form.schema';
@@ -122,12 +122,14 @@ function computeTotalCents(tx: InvestmentTransactionWithAsset): number {
 export interface TransactionHistoryTableProps {
   transactions: InvestmentTransactionWithAsset[];
   isDeleting?: boolean;
+  onEdit?: (tx: InvestmentTransactionWithAsset) => void;
   onDelete: (id: string) => void;
 }
 
 export function TransactionHistoryTable({
   transactions,
   isDeleting = false,
+  onEdit,
   onDelete,
 }: TransactionHistoryTableProps) {
   if (transactions.length === 0) {
@@ -177,15 +179,28 @@ export function TransactionHistoryTable({
                   <strong>{formatCentsToBRL(computeTotalCents(tx))}</strong>
                 </Td>
                 <Td $align="right">
-                  <DeleteBtn
-                    type="button"
-                    disabled={isDeleting}
-                    title="Excluir operação"
-                    aria-label={`Excluir operação ${tx.ticker} em ${tx.transaction_date}`}
-                    onClick={() => onDelete(tx.id)}
-                  >
-                    <Trash2 size={14} />
-                  </DeleteBtn>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    {onEdit && (
+                      <DeleteBtn
+                        type="button"
+                        disabled={isDeleting}
+                        title="Editar operação"
+                        aria-label={`Editar operação ${tx.ticker} em ${tx.transaction_date}`}
+                        onClick={() => onEdit(tx)}
+                      >
+                        <Pencil size={14} />
+                      </DeleteBtn>
+                    )}
+                    <DeleteBtn
+                      type="button"
+                      disabled={isDeleting}
+                      title="Excluir operação"
+                      aria-label={`Excluir operação ${tx.ticker} em ${tx.transaction_date}`}
+                      onClick={() => onDelete(tx.id)}
+                    >
+                      <Trash2 size={14} />
+                    </DeleteBtn>
+                  </div>
                 </Td>
               </Tr>
             ))}
@@ -203,14 +218,26 @@ export function TransactionHistoryTable({
                   {tx.transaction_type === 'buy' ? 'Compra' : 'Venda'}
                 </TypeBadge>
               </div>
-              <DeleteBtn
-                type="button"
-                disabled={isDeleting}
-                aria-label={`Excluir operação ${tx.ticker}`}
-                onClick={() => onDelete(tx.id)}
-              >
-                <Trash2 size={14} />
-              </DeleteBtn>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {onEdit && (
+                  <DeleteBtn
+                    type="button"
+                    disabled={isDeleting}
+                    aria-label={`Editar operação ${tx.ticker}`}
+                    onClick={() => onEdit(tx)}
+                  >
+                    <Pencil size={14} />
+                  </DeleteBtn>
+                )}
+                <DeleteBtn
+                  type="button"
+                  disabled={isDeleting}
+                  aria-label={`Excluir operação ${tx.ticker}`}
+                  onClick={() => onDelete(tx.id)}
+                >
+                  <Trash2 size={14} />
+                </DeleteBtn>
+              </div>
             </MobileTop>
             <MobileMeta>
               <span>{tx.transaction_date}</span>

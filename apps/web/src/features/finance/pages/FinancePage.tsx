@@ -15,6 +15,7 @@ import { useFinanceMutations } from '../hooks/useFinanceMutations';
 import type {
   CreateExpensePayload,
   CreateIncomePayload,
+  DeleteRecurrenceScope,
   Expense,
   Income,
   UnifiedTransactionItem,
@@ -63,12 +64,51 @@ const ListStack = styled.div`
   gap: ${({ theme }) => theme.spacing.md};
 `;
 
+const QuickFilterGroup = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+`;
+
+const QuickFilterBtn = styled.button<{ $active: boolean; $variant: 'income' | 'expense' }>`
+  padding: 6px 14px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid
+    ${({ theme, $active, $variant }) =>
+      $active
+        ? $variant === 'income'
+          ? theme.colors.income
+          : theme.colors.expense
+        : theme.colors.border};
+  background-color: ${({ theme, $active, $variant }) =>
+    $active
+      ? $variant === 'income'
+        ? theme.colors.incomeSoft
+        : theme.colors.expenseSoft
+      : theme.colors.surface};
+  color: ${({ theme, $active, $variant }) =>
+    $active
+      ? $variant === 'income'
+        ? theme.colors.income
+        : theme.colors.expense
+      : theme.colors.textSecondary};
+  transition: all 0.15s ease;
+
+  &:hover {
+    color: ${({ theme }) => theme.colors.textPrimary};
+  }
+`;
+
 export function FinancePage() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [categoryId, setCategoryId] = useState('');
   const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
 
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
   const [editingIncome, setEditingIncome] = useState<Income | null>(null);
@@ -123,12 +163,17 @@ export function FinancePage() {
     }
   };
 
-  const handleConfirmDelete = async () => {
+  const filteredTransactions =
+    typeFilter === 'all'
+      ? transactions
+      : transactions.filter((item) => item.kind === typeFilter);
+
+  const handleConfirmDelete = async (scope: DeleteRecurrenceScope) => {
     if (!deletingItem) return;
     if (deletingItem.kind === 'income') {
-      await mutations.deleteIncome.mutateAsync(deletingItem.id);
+      await mutations.deleteIncome.mutateAsync({ id: deletingItem.id, scope });
     } else {
-      await mutations.deleteExpense.mutateAsync(deletingItem.id);
+      await mutations.deleteExpense.mutateAsync({ id: deletingItem.id, scope });
     }
   };
 
@@ -156,7 +201,30 @@ export function FinancePage() {
 
       <CashFlowChart data={summary?.last_6_months ?? []} />
 
-      <Card title="Movimentações" subtitle="Receitas e despesas filtradas por período">
+      <Card
+        title="Movimentações"
+        subtitle="Receitas e despesas filtradas por período"
+        actions={
+          <QuickFilterGroup role="group" aria-label="Filtro rápido por tipo">
+            <QuickFilterBtn
+              type="button"
+              $variant="income"
+              $active={typeFilter === 'income'}
+              onClick={() => setTypeFilter((prev) => (prev === 'income' ? 'all' : 'income'))}
+            >
+              Receitas
+            </QuickFilterBtn>
+            <QuickFilterBtn
+              type="button"
+              $variant="expense"
+              $active={typeFilter === 'expense'}
+              onClick={() => setTypeFilter((prev) => (prev === 'expense' ? 'all' : 'expense'))}
+            >
+              Despesas
+            </QuickFilterBtn>
+          </QuickFilterGroup>
+        }
+      >
         <ListStack>
           <TransactionFilters
             year={year}
@@ -171,7 +239,7 @@ export function FinancePage() {
           />
 
           <TransactionList
-            items={transactions}
+            items={filteredTransactions}
             categories={categories}
             isLoading={isLoading}
             onEdit={handleEdit}
@@ -201,6 +269,10 @@ export function FinancePage() {
       <DeleteConfirmModal
         isOpen={Boolean(deletingItem)}
         itemLabel={deletingItem?.description ?? ''}
+        hasRecurrence={
+          Boolean(deletingItem?.recurrence_rule_id) ||
+          (deletingItem?.recurrence !== undefined && deletingItem.recurrence !== 'none')
+        }
         isDeleting={mutations.deleteIncome.isPending || mutations.deleteExpense.isPending}
         onClose={() => setDeletingItem(null)}
         onConfirm={handleConfirmDelete}

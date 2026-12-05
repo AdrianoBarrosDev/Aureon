@@ -21,6 +21,24 @@ export interface FinancialCategory {
   created_at: string;
 }
 
+export type DeleteRecurrenceScope = 'single' | 'all';
+
+export interface RecurringRule {
+  id: string;
+  kind: CategoryType;
+  description: string;
+  amount_cents: number;
+  category_id: string;
+  notes: string | null;
+  frequency: 'monthly' | 'yearly';
+  day_of_month: number;
+  start_date: string;
+  end_date: string | null;
+  is_active: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Income {
   id: string;
   category_id: string;
@@ -28,6 +46,8 @@ export interface Income {
   amount_cents: number;
   received_date: string;
   recurrence: RecurrenceType;
+  recurrence_rule_id: string | null;
+  occurrence_month: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -42,6 +62,8 @@ export interface Expense {
   due_date: string | null;
   payment_status: PaymentStatus;
   recurrence: RecurrenceType;
+  recurrence_rule_id: string | null;
+  occurrence_month: string | null;
   notes: string | null;
   credit_card_id: string | null;
   invoice_month: string | null;

@@ -9,6 +9,8 @@ export interface CreateIncomeDTO {
   amount_cents: number;
   received_date: string;
   recurrence?: RecurrenceType;
+  recurrence_rule_id?: string | null;
+  occurrence_month?: string | null;
   notes?: string | null;
 }
 
@@ -32,7 +34,8 @@ export class IncomeRepository {
 
   findAll(): Income[] {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, received_date, recurrence, notes, created_at, updated_at
+      SELECT id, category_id, description, amount_cents, received_date, recurrence,
+             recurrence_rule_id, occurrence_month, notes, created_at, updated_at
       FROM income
       ORDER BY received_date DESC, created_at DESC
     `);
@@ -41,7 +44,8 @@ export class IncomeRepository {
 
   findById(id: string): Income | null {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, received_date, recurrence, notes, created_at, updated_at
+      SELECT id, category_id, description, amount_cents, received_date, recurrence,
+             recurrence_rule_id, occurrence_month, notes, created_at, updated_at
       FROM income
       WHERE id = ?
     `);
@@ -68,7 +72,8 @@ export class IncomeRepository {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const query = `
-      SELECT id, category_id, description, amount_cents, received_date, recurrence, notes, created_at, updated_at
+      SELECT id, category_id, description, amount_cents, received_date, recurrence,
+             recurrence_rule_id, occurrence_month, notes, created_at, updated_at
       FROM income
       ${whereClause}
       ORDER BY received_date DESC, created_at DESC
@@ -113,8 +118,11 @@ export class IncomeRepository {
     const notes = dto.notes ?? null;
 
     const stmt = this.db.prepare(`
-      INSERT INTO income (id, category_id, description, amount_cents, received_date, recurrence, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO income (
+        id, category_id, description, amount_cents, received_date, recurrence,
+        recurrence_rule_id, occurrence_month, notes
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       id,
@@ -123,6 +131,8 @@ export class IncomeRepository {
       dto.amount_cents,
       dto.received_date,
       recurrence,
+      dto.recurrence_rule_id ?? null,
+      dto.occurrence_month ?? null,
       notes,
     );
 
@@ -131,6 +141,32 @@ export class IncomeRepository {
       throw new Error(`Falha ao recuperar rendimento recém-criado com id ${id}`);
     }
     return created;
+  }
+
+  findExistingRuleIdsForMonth(occurrenceMonth: string): Set<string> {
+    const stmt = this.db.prepare(`
+      SELECT recurrence_rule_id
+      FROM income
+      WHERE recurrence_rule_id IS NOT NULL AND occurrence_month = ?
+    `);
+    const rows = stmt.all(occurrenceMonth) as Array<{ recurrence_rule_id: string }>;
+    return new Set(rows.map((r) => r.recurrence_rule_id));
+  }
+
+  findByRuleId(ruleId: string): Income[] {
+    const stmt = this.db.prepare(`
+      SELECT id, category_id, description, amount_cents, received_date, recurrence,
+             recurrence_rule_id, occurrence_month, notes, created_at, updated_at
+      FROM income
+      WHERE recurrence_rule_id = ?
+    `);
+    return stmt.all(ruleId) as unknown as Income[];
+  }
+
+  deleteByRuleId(ruleId: string): number {
+    const stmt = this.db.prepare(`DELETE FROM income WHERE recurrence_rule_id = ?`);
+    const info = stmt.run(ruleId) as { changes?: number };
+    return info.changes ?? 0;
   }
 
   update(id: string, dto: UpdateIncomeDTO): Income | null {

@@ -17,6 +17,12 @@ export interface CreateInvestmentTransactionDTO {
   notes?: string | null;
 }
 
+export interface UpdateInvestmentTransactionDTO {
+  transaction_date?: string;
+  fees_cents?: number;
+  notes?: string | null;
+}
+
 export interface InvestmentTransactionFilterOptions {
   assetId?: string;
   transactionType?: InvestmentTransactionType;
@@ -119,6 +125,26 @@ export class InvestmentTransactionRepository {
       throw new Error(`Falha ao recuperar operação recém-criada com id ${id}`);
     }
     return created;
+  }
+
+  update(id: string, dto: UpdateInvestmentTransactionDTO): InvestmentTransaction | null {
+    const existing = this.findById(id);
+    if (!existing) {
+      return null;
+    }
+
+    const transaction_date = dto.transaction_date ?? existing.transaction_date;
+    const fees_cents = dto.fees_cents ?? existing.fees_cents;
+    const notes = dto.notes !== undefined ? dto.notes : existing.notes;
+
+    const stmt = this.db.prepare(`
+      UPDATE investment_transactions
+      SET transaction_date = ?, fees_cents = ?, notes = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `);
+    stmt.run(transaction_date, fees_cents, notes, id);
+
+    return this.findById(id);
   }
 
   delete(id: string): boolean {

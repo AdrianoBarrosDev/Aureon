@@ -65,6 +65,7 @@ export function useFinance({ year, month, categoryId, search }: UseFinanceParams
       date: inc.received_date,
       category_id: inc.category_id,
       recurrence: inc.recurrence,
+      recurrence_rule_id: inc.recurrence_rule_id ?? null,
       notes: inc.notes,
       rawIncome: inc,
     }));
@@ -77,6 +78,7 @@ export function useFinance({ year, month, categoryId, search }: UseFinanceParams
       date: exp.expense_date,
       category_id: exp.category_id,
       recurrence: exp.recurrence,
+      recurrence_rule_id: exp.recurrence_rule_id ?? null,
       payment_status: exp.payment_status,
       due_date: exp.due_date,
       notes: exp.notes,

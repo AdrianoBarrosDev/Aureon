@@ -1,5 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Decimal } from 'decimal.js';
+import { calculatePositionAndAveragePrice } from '../../../core/financial-engine/average-price.js';
+import { calculateFixedIncomeValuation } from '../../../core/financial-engine/business-days.js';
+import { calculateAvailableCash } from '../../../core/financial-engine/cash-flow.js';
 import {
   calculateNetExternalContributions,
   calculatePatrimonyGrowthDecomposition,
@@ -10,7 +13,12 @@ import { DividendService } from '../../dividends/services/dividend.service.js';
 import { CashTransactionRepository } from '../../finance/repositories/cash-transaction.repository.js';
 import { CategoryRepository } from '../../finance/repositories/category.repository.js';
 import { ExpenseRepository } from '../../finance/repositories/expense.repository.js';
+import { IncomeRepository } from '../../finance/repositories/income.repository.js';
 import { FinanceService } from '../../finance/services/finance.service.js';
+import { AssetPriceRepository } from '../../investments/repositories/asset-price.repository.js';
+import { FixedIncomeRepository } from '../../investments/repositories/fixed-income.repository.js';
+import { InvestmentTransactionRepository } from '../../investments/repositories/investment-transaction.repository.js';
+import { FixedIncomeService } from '../../investments/services/fixed-income.service.js';
 import { InvestmentService } from '../../investments/services/investment.service.js';
 import { SnapshotRepository } from '../repositories/snapshot.repository.js';
 import type {
@@ -73,7 +81,12 @@ export class DashboardService {
   private readonly dividendService: DividendService;
   private readonly cashTxRepo: CashTransactionRepository;
   private readonly expenseRepo: ExpenseRepository;
+  private readonly incomeRepo: IncomeRepository;
   private readonly categoryRepo: CategoryRepository;
+  private readonly invTxRepo: InvestmentTransactionRepository;
+  private readonly assetPriceRepo: AssetPriceRepository;
+  private readonly fixedIncomeRepo: FixedIncomeRepository;
+  private readonly fixedIncomeService: FixedIncomeService;
 
   constructor(db: DatabaseSync = getDatabase()) {
     this.snapshotRepo = new SnapshotRepository(db);
@@ -82,7 +95,12 @@ export class DashboardService {
     this.dividendService = new DividendService(db);
     this.cashTxRepo = new CashTransactionRepository(db);
     this.expenseRepo = new ExpenseRepository(db);
+    this.incomeRepo = new IncomeRepository(db);
     this.categoryRepo = new CategoryRepository(db);
+    this.invTxRepo = new InvestmentTransactionRepository(db);
+    this.assetPriceRepo = new AssetPriceRepository(db);
+    this.fixedIncomeRepo = new FixedIncomeRepository(db);
+    this.fixedIncomeService = new FixedIncomeService(db);
   }
 
   private computeStartDate(period: DashboardPeriod, endDate: string): string {
@@ -106,12 +124,18 @@ export class DashboardService {
     const year = Number(referenceDate.slice(0, 4));
     const month = Number(referenceDate.slice(5, 7));
 
-    const financeSummary = this.financeService.getSummary(year, month);
+    const financeSummary = this.financeService.getSummary(year, month, referenceDate);
     const portfolio = this.investmentService.getPortfolio();
+    const fixedIncome = this.fixedIncomeService.list(referenceDate);
     const dividendsUpcoming = this.dividendService.getUpcoming(referenceDate, year);
 
     const cashBalanceCents = financeSummary.available_cash.available_cash_cents;
-    const investmentValueCents = portfolio.summary.total_market_value_cents;
+    const investmentValueCents =
+      portfolio.summary.total_market_value_cents + fixedIncome.summary.total_current_value_cents;
+    const totalInvestedCents =
+      portfolio.summary.total_cost_basis_cents + fixedIncome.summary.total_principal_cents;
+    const totalUnrealizedPnlCents =
+      portfolio.summary.total_unrealized_pnl_cents + fixedIncome.summary.total_yield_cents;
 
     const consolidated = consolidateTotalPatrimony(cashBalanceCents, investmentValueCents);
 
@@ -121,14 +145,17 @@ export class DashboardService {
       cash_balance_cents: consolidated.cash_balance_cents,
       investment_value_cents: consolidated.investment_value_cents,
       total_patrimony_cents: consolidated.total_patrimony_cents,
-      total_invested_cents: portfolio.summary.total_cost_basis_cents,
-      unrealized_pnl_cents: portfolio.summary.total_unrealized_pnl_cents,
+      total_invested_cents: totalInvestedCents,
+      unrealized_pnl_cents: totalUnrealizedPnlCents,
     });
 
-    // Alocação patrimonial: Caixa + Classes de Ativos
+    // Alocação patrimonial: Caixa + Classes de Ativos + Renda Fixa
     const allocationMap = new Map<string, number>();
     if (consolidated.cash_balance_cents > 0) {
       allocationMap.set('cash', consolidated.cash_balance_cents);
+    }
+    if (fixedIncome.summary.total_current_value_cents > 0) {
+      allocationMap.set('fixed_income', fixedIncome.summary.total_current_value_cents);
     }
 
     for (const pos of portfolio.positions) {
@@ -172,17 +199,26 @@ export class DashboardService {
       allocation_percent: pos.allocation_percent,
     }));
 
+    const totalUnrealizedPercent =
+      totalInvestedCents > 0
+        ? new Decimal(totalUnrealizedPnlCents)
+            .dividedBy(totalInvestedCents)
+            .times(100)
+            .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+            .toNumber()
+        : 0;
+
     return {
       reference_date: referenceDate,
       patrimony: {
         total_patrimony_cents: consolidated.total_patrimony_cents,
         cash_balance_cents: consolidated.cash_balance_cents,
         investment_value_cents: consolidated.investment_value_cents,
-        total_invested_cents: portfolio.summary.total_cost_basis_cents,
-        unrealized_pnl_cents: portfolio.summary.total_unrealized_pnl_cents,
-        unrealized_pnl_percent: portfolio.summary.total_unrealized_pnl_percent,
+        total_invested_cents: totalInvestedCents,
+        unrealized_pnl_cents: totalUnrealizedPnlCents,
+        unrealized_pnl_percent: totalUnrealizedPercent,
         realized_pnl_cents: portfolio.summary.total_realized_pnl_cents,
-        total_pnl_cents: portfolio.summary.total_pnl_cents,
+        total_pnl_cents: totalUnrealizedPnlCents + portfolio.summary.total_realized_pnl_cents,
       },
       monthly_operational: {
         year: financeSummary.monthly_summary.period.year,
@@ -211,36 +247,145 @@ export class DashboardService {
     period: DashboardPeriod = '6m',
     referenceDate: string = new Date().toISOString().slice(0, 10),
   ): DashboardEvolutionResponse {
-    // Garante snapshot atualizado na data de referência
-    this.getSummary(referenceDate);
-
     const rawStartDate = this.computeStartDate(period, referenceDate);
-    const snapshots = this.snapshotRepo.findByPeriod(
-      period === 'all' ? undefined : rawStartDate,
-      referenceDate,
-    );
 
+    const allIncomes = this.incomeRepo
+      .findAll()
+      .filter((inc) => inc.received_date <= referenceDate);
+    const allPaidExpenses = this.expenseRepo
+      .findAll()
+      .filter((exp) => exp.payment_status === 'paid' && exp.expense_date <= referenceDate);
     const allCashTx = this.cashTxRepo.findByPeriod(undefined, referenceDate);
-    const chronologicalTx = [...allCashTx].sort((a, b) =>
+    const deposits = allCashTx.filter((t) => t.transaction_type === 'investment_deposit');
+    const withdrawals = allCashTx.filter((t) => t.transaction_type === 'investment_withdrawal');
+    const allInvTx = this.invTxRepo.findAll({ endDate: referenceDate });
+    const allFixedIncome = this.fixedIncomeRepo
+      .findAll()
+      .filter((fi) => fi.application_date <= referenceDate);
+    const cdiRate = this.fixedIncomeService.getCdiAnnualRate();
+
+    // Busca todas as cotações até referenceDate agrupadas por ativo
+    const assetIds = Array.from(new Set(allInvTx.map((t) => t.asset_id)));
+    const pricesByAsset = new Map<string, Array<{ reference_date: string; price_cents: number }>>();
+    for (const assetId of assetIds) {
+      const history = this.assetPriceRepo
+        .findHistoryByAssetId(assetId)
+        .filter((p) => p.reference_date <= referenceDate)
+        .map((p) => ({ reference_date: p.reference_date, price_cents: p.price_cents }))
+        .sort((a, b) => a.reference_date.localeCompare(b.reference_date));
+      pricesByAsset.set(assetId, history);
+    }
+
+    const allEventDates = new Set<string>();
+    for (const inc of allIncomes) allEventDates.add(inc.received_date);
+    for (const exp of allPaidExpenses) allEventDates.add(exp.expense_date);
+    for (const tx of allCashTx) allEventDates.add(tx.transaction_date);
+    for (const inv of allInvTx) allEventDates.add(inv.transaction_date);
+    for (const fi of allFixedIncome) allEventDates.add(fi.application_date);
+    for (const prices of pricesByAsset.values()) {
+      for (const p of prices) allEventDates.add(p.reference_date);
+    }
+
+    const sortedAllDates = Array.from(allEventDates).sort((a, b) => a.localeCompare(b));
+    const firstEventDate = sortedAllDates[0];
+    const effectiveStartDate =
+      period === 'all' ? (firstEventDate ?? referenceDate) : rawStartDate;
+
+    const pointDatesSet = new Set<string>(
+      sortedAllDates.filter((d) => d >= effectiveStartDate && d <= referenceDate),
+    );
+    if (period !== 'all' && firstEventDate && firstEventDate < effectiveStartDate) {
+      pointDatesSet.add(effectiveStartDate);
+    }
+    pointDatesSet.add(referenceDate);
+
+    const pointDates = Array.from(pointDatesSet).sort((a, b) => a.localeCompare(b));
+
+    const chronologicalCashTx = [...allCashTx].sort((a, b) =>
       a.transaction_date.localeCompare(b.transaction_date),
     );
 
-    const firstSnapshot = snapshots[0];
-    const effectiveStartDate =
-      period === 'all' && firstSnapshot ? firstSnapshot.reference_date : rawStartDate;
+    const points: DashboardEvolutionPoint[] = pointDates.map((date) => {
+      const cashResult = calculateAvailableCash(
+        allIncomes.filter((inc) => inc.received_date <= date),
+        allPaidExpenses.filter((exp) => exp.expense_date <= date),
+        deposits.filter((tx) => tx.transaction_date <= date),
+        withdrawals.filter((tx) => tx.transaction_date <= date),
+      );
 
-    const points: DashboardEvolutionPoint[] = snapshots.map((snap) => {
-      const txUpToDate = chronologicalTx.filter((t) => t.transaction_date <= snap.reference_date);
+      let investmentValueCents = 0;
+      let totalInvestedCents = 0;
+
+      for (const assetId of assetIds) {
+        const assetTx: Array<Parameters<typeof calculatePositionAndAveragePrice>[0][number]> =
+          allInvTx
+          .filter((t) => t.asset_id === assetId && t.transaction_date <= date)
+          .map((t) => ({
+            id: t.id,
+            transaction_type: t.transaction_type,
+            quantity: t.quantity,
+            unit_price_cents: t.unit_price_cents,
+            fees_cents: t.fees_cents,
+            transaction_date: t.transaction_date,
+            created_at: t.created_at,
+          }));
+
+        if (assetTx.length === 0) continue;
+
+        const pos = calculatePositionAndAveragePrice(assetTx);
+        if (pos.quantity <= 0) continue;
+
+        totalInvestedCents += pos.total_cost_cents;
+
+        const prices = pricesByAsset.get(assetId) ?? [];
+        let latestPriceCents: number | null = null;
+        for (const p of prices) {
+          if (p.reference_date <= date) {
+            latestPriceCents = p.price_cents;
+          } else {
+            break;
+          }
+        }
+
+        if (latestPriceCents !== null) {
+          investmentValueCents += Math.round(pos.quantity * latestPriceCents);
+        } else {
+          investmentValueCents += pos.total_cost_cents;
+        }
+      }
+
+      for (const fi of allFixedIncome) {
+        if (fi.application_date > date) continue;
+        const val = calculateFixedIncomeValuation(
+          {
+            principal_cents: fi.principal_cents,
+            indexer: fi.indexer,
+            rate_value: fi.rate_value,
+            application_date: fi.application_date,
+            maturity_date: fi.maturity_date,
+          },
+          cdiRate,
+          date,
+        );
+        totalInvestedCents += fi.principal_cents;
+        investmentValueCents += val.current_value_cents;
+      }
+
+      const cashBalanceCents = cashResult.available_cash_cents;
+      const totalPatrimonyCents = cashBalanceCents + investmentValueCents;
+      const unrealizedPnlCents = investmentValueCents - totalInvestedCents;
+
+      const txUpToDate = chronologicalCashTx.filter((t) => t.transaction_date <= date);
       const cumulativeContributions = calculateNetExternalContributions(txUpToDate);
 
       return {
-        reference_date: snap.reference_date,
-        label: formatShortDateLabel(snap.reference_date),
-        cash_balance_cents: snap.cash_balance_cents,
-        investment_value_cents: snap.investment_value_cents,
-        total_patrimony_cents: snap.total_patrimony_cents,
-        total_invested_cents: snap.total_invested_cents,
-        unrealized_pnl_cents: snap.unrealized_pnl_cents,
+        reference_date: date,
+        label: formatShortDateLabel(date),
+        cash_balance_cents: cashBalanceCents,
+        investment_value_cents: investmentValueCents,
+        total_patrimony_cents: totalPatrimonyCents,
+        total_invested_cents: totalInvestedCents,
+        unrealized_pnl_cents: unrealizedPnlCents,
         cumulative_contributions_cents: cumulativeContributions,
       };
     });
@@ -251,7 +396,7 @@ export class DashboardService {
     const finalPatrimony = lastPoint ? lastPoint.total_patrimony_cents : 0;
 
     const periodStartForContrib = firstPoint ? firstPoint.reference_date : effectiveStartDate;
-    const txInPeriod = chronologicalTx.filter(
+    const txInPeriod = chronologicalCashTx.filter(
       (t) => t.transaction_date > periodStartForContrib && t.transaction_date <= referenceDate,
     );
     const netContributionsInPeriod = calculateNetExternalContributions(txInPeriod);

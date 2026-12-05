@@ -95,7 +95,7 @@ export function TransactionModal({
       fees: '0,00',
       transaction_date: getTodayIso(),
       notes: '',
-      record_cash_transaction: false,
+      record_cash_transaction: true,
     },
   });
 
@@ -110,7 +110,7 @@ export function TransactionModal({
       fees: '0,00',
       transaction_date: getTodayIso(),
       notes: '',
-      record_cash_transaction: false,
+      record_cash_transaction: true,
     });
   }, [isOpen, defaultAssetId, assets, reset]);
 

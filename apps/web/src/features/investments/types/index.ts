@@ -120,3 +120,49 @@ export interface TransactionFilters {
   startDate?: string;
   endDate?: string;
 }
+
+export type FixedIncomeProductType = 'cdb' | 'lci_lca' | 'tesouro' | 'other';
+export type FixedIncomeIndexer = 'cdi' | 'selic' | 'ipca' | 'prefixado';
+
+export interface FixedIncomeItem {
+  id: string;
+  name: string;
+  institution: string | null;
+  product_type: FixedIncomeProductType;
+  indexer: FixedIncomeIndexer;
+  rate_value: number;
+  principal_cents: number;
+  application_date: string;
+  maturity_date: string | null;
+  notes: string | null;
+  status: 'active' | 'redeemed';
+  business_days: number;
+  current_value_cents: number;
+  yield_cents: number;
+  yield_percent: number;
+}
+
+export interface FixedIncomeListResponse {
+  items: FixedIncomeItem[];
+  summary: {
+    total_principal_cents: number;
+    total_current_value_cents: number;
+    total_yield_cents: number;
+    count: number;
+  };
+  settings: {
+    cdi_annual_rate: number;
+  };
+}
+
+export interface CreateFixedIncomePayload {
+  name: string;
+  institution?: string | null;
+  product_type: FixedIncomeProductType;
+  indexer: FixedIncomeIndexer;
+  rate_value: number;
+  principal_cents: number;
+  application_date: string;
+  maturity_date?: string | null;
+  notes?: string | null;
+}

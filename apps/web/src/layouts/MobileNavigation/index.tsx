@@ -1,5 +1,13 @@
 import { NavLink } from 'react-router-dom';
-import { Coins, CreditCard, LayoutDashboard, Settings, TrendingUp, Wallet } from 'lucide-react';
+import {
+  CandlestickChart,
+  Coins,
+  CreditCard,
+  LayoutDashboard,
+  Settings,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
 import styled from 'styled-components';
 
 const mobileNavItems = [
@@ -7,6 +15,7 @@ const mobileNavItems = [
   { to: '/finances', label: 'Finanças', icon: Wallet },
   { to: '/cards', label: 'Cartões', icon: CreditCard },
   { to: '/investments', label: 'Invest.', icon: TrendingUp },
+  { to: '/stocks', label: 'Ações', icon: CandlestickChart },
   { to: '/dividends', label: 'Proventos', icon: Coins },
   { to: '/settings', label: 'Ajustes', icon: Settings },
 ];

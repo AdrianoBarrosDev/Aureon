@@ -133,7 +133,8 @@ export class FinanceController {
   deleteIncome = (req: Request, res: Response, next: NextFunction): void => {
     try {
       const id = requireParamId(req);
-      this.service.deleteIncome(id);
+      const scope = req.query.scope === 'all' ? 'all' : 'single';
+      this.service.deleteIncome(id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -176,7 +177,8 @@ export class FinanceController {
   deleteExpense = (req: Request, res: Response, next: NextFunction): void => {
     try {
       const id = requireParamId(req);
-      this.service.deleteExpense(id);
+      const scope = req.query.scope === 'all' ? 'all' : 'single';
+      this.service.deleteExpense(id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);

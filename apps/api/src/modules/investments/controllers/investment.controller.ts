@@ -7,6 +7,7 @@ import {
   createInvestmentTransactionSchema,
   transactionFilterQuerySchema,
   updateAssetSchema,
+  updateInvestmentTransactionSchema,
 } from '../schemas/investment.schema.js';
 import { InvestmentService } from '../services/investment.service.js';
 
@@ -91,6 +92,17 @@ export class InvestmentController {
       const payload = createInvestmentTransactionSchema.parse(req.body);
       const result = this.service.recordTransaction(payload);
       sendSuccess(res, result, 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateTransaction = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const payload = updateInvestmentTransactionSchema.parse(req.body);
+      const result = this.service.updateTransaction(id, payload);
+      sendSuccess(res, result);
     } catch (error) {
       next(error);
     }

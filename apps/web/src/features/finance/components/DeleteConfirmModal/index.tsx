@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import styled from 'styled-components';
+import type { DeleteRecurrenceScope } from '../../types';
 import { Button } from '../../../../components/common/Button';
 import {
   CloseButton,
@@ -13,9 +14,10 @@ import {
 export interface DeleteConfirmModalProps {
   isOpen: boolean;
   itemLabel: string;
+  hasRecurrence?: boolean;
   isDeleting?: boolean;
   onClose: () => void;
-  onConfirm: () => Promise<void>;
+  onConfirm: (scope: DeleteRecurrenceScope) => Promise<void>;
 }
 
 const Message = styled.p`
@@ -27,14 +29,15 @@ const Message = styled.p`
 export function DeleteConfirmModal({
   isOpen,
   itemLabel,
+  hasRecurrence = false,
   isDeleting = false,
   onClose,
   onConfirm,
 }: DeleteConfirmModalProps) {
   if (!isOpen) return null;
 
-  const handleConfirm = async () => {
-    await onConfirm();
+  const handleConfirm = async (scope: DeleteRecurrenceScope) => {
+    await onConfirm(scope);
     onClose();
   };
 
@@ -57,9 +60,35 @@ export function DeleteConfirmModal({
           <Button type="button" variant="secondary" onClick={onClose} disabled={isDeleting}>
             Cancelar
           </Button>
-          <Button type="button" variant="danger" onClick={handleConfirm} disabled={isDeleting}>
-            {isDeleting ? 'Excluindo...' : 'Excluir'}
-          </Button>
+          {hasRecurrence ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => handleConfirm('single')}
+                disabled={isDeleting}
+              >
+                {isDeleting ? 'Excluindo...' : 'Excluir apenas esta'}
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => handleConfirm('all')}
+                disabled={isDeleting}
+              >
+                {isDeleting ? 'Excluindo...' : 'Excluir todas as recorrências'}
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => handleConfirm('single')}
+              disabled={isDeleting}
+            >
+              {isDeleting ? 'Excluindo...' : 'Excluir'}
+            </Button>
+          )}
         </ModalFooter>
       </ModalCard>
     </ModalBackdrop>

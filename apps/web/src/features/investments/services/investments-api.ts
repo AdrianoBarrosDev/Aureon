@@ -4,6 +4,9 @@ import type {
   AssetDetailResponse,
   AssetPrice,
   CreateAssetPayload,
+  CreateFixedIncomePayload,
+  FixedIncomeItem,
+  FixedIncomeListResponse,
   InvestmentPosition,
   InvestmentTransaction,
   InvestmentTransactionWithAsset,
@@ -59,6 +62,15 @@ export const investmentsApi = {
       payload,
     ),
 
+  updateTransaction: (
+    id: string,
+    payload: { transaction_date?: string; fees_cents?: number; notes?: string | null },
+  ) =>
+    apiClient.patch<{ transaction: InvestmentTransaction; position: InvestmentPosition }>(
+      `/api/v1/investments/transactions/${id}`,
+      payload,
+    ),
+
   deleteTransaction: (id: string) =>
     apiClient.delete<{ deleted: boolean; position: InvestmentPosition }>(
       `/api/v1/investments/transactions/${id}`,
@@ -69,4 +81,16 @@ export const investmentsApi = {
 
   getPriceHistory: (assetId: string) =>
     apiClient.get<AssetPrice[]>(`/api/v1/investments/assets/${assetId}/prices`),
+
+  listFixedIncome: () =>
+    apiClient.get<FixedIncomeListResponse>('/api/v1/investments/fixed-income'),
+
+  createFixedIncome: (payload: CreateFixedIncomePayload) =>
+    apiClient.post<FixedIncomeItem>('/api/v1/investments/fixed-income', payload),
+
+  deleteFixedIncome: (id: string) =>
+    apiClient.delete<{ deleted: boolean }>(`/api/v1/investments/fixed-income/${id}`),
+
+  updateInvestmentSettings: (payload: { cdi_annual_rate: number }) =>
+    apiClient.put<{ cdi_annual_rate: number }>('/api/v1/investments/settings', payload),
 };

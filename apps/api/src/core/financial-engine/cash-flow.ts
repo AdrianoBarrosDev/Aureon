@@ -64,8 +64,11 @@ export function calculateMonthlySummary(
   incomes: readonly IncomeCalculationInput[],
   expenses: readonly ExpenseCalculationInput[],
   period: MonthlySummaryPeriod,
+  maxDate?: string,
 ): MonthlySummaryResult {
-  const periodIncomes = incomes.filter((inc) => isInPeriod(inc.received_date, period));
+  const periodIncomes = incomes.filter(
+    (inc) => isInPeriod(inc.received_date, period) && (!maxDate || inc.received_date <= maxDate),
+  );
   const periodExpenses = expenses.filter((exp) => isInPeriod(exp.expense_date, period));
 
   const paidExpenses = periodExpenses.filter((exp) => exp.payment_status === 'paid');

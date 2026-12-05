@@ -158,7 +158,8 @@ describe('Dashboard REST API (/api/v1/dashboard)', () => {
     );
     expect(evolutionRes.status).toBe(200);
     expect(evolutionRes.body.data.start_date).toBe('2026-01-01');
-    expect(evolutionRes.body.data.points).toHaveLength(1);
-    expect(evolutionRes.body.data.points[0].total_patrimony_cents).toBe(850_000);
+    expect(evolutionRes.body.data.points.length).toBeGreaterThanOrEqual(1);
+    const lastPoint = evolutionRes.body.data.points[evolutionRes.body.data.points.length - 1];
+    expect(lastPoint.total_patrimony_cents).toBe(850_000);
   });
 });

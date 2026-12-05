@@ -2,6 +2,7 @@ import { apiClient } from '../../../services/api-client';
 import type {
   CreateExpensePayload,
   CreateIncomePayload,
+  DeleteRecurrenceScope,
   Expense,
   FinanceListFilters,
   FinanceSummary,
@@ -41,8 +42,8 @@ export const financeApi = {
   updateIncome: (id: string, payload: UpdateIncomePayload) =>
     apiClient.put<Income>(`/api/v1/finance/incomes/${id}`, payload),
 
-  deleteIncome: (id: string) =>
-    apiClient.delete<{ deleted: boolean }>(`/api/v1/finance/incomes/${id}`),
+  deleteIncome: (id: string, scope: DeleteRecurrenceScope = 'single') =>
+    apiClient.delete<{ deleted: boolean }>(`/api/v1/finance/incomes/${id}?scope=${scope}`),
 
   getExpenses: (filters: FinanceListFilters = {}) =>
     apiClient.get<Expense[]>(
@@ -59,8 +60,8 @@ export const financeApi = {
   updateExpense: (id: string, payload: UpdateExpensePayload) =>
     apiClient.put<Expense>(`/api/v1/finance/expenses/${id}`, payload),
 
-  deleteExpense: (id: string) =>
-    apiClient.delete<{ deleted: boolean }>(`/api/v1/finance/expenses/${id}`),
+  deleteExpense: (id: string, scope: DeleteRecurrenceScope = 'single') =>
+    apiClient.delete<{ deleted: boolean }>(`/api/v1/finance/expenses/${id}?scope=${scope}`),
 
   getSummary: (year: number, month: number) =>
     apiClient.get<FinanceSummary>(`/api/v1/finance/summary${buildQuery({ year, month })}`),

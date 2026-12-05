@@ -1,4 +1,5 @@
-import { DollarSign, Edit3, Plus, X } from 'lucide-react';
+import { useState } from 'react';
+import { DollarSign, Edit3, Plus, Trash2, X } from 'lucide-react';
 import styled from 'styled-components';
 import { Button } from '../../../../components/common/Button';
 import { LoadingState } from '../../../../components/common/LoadingState';
@@ -111,6 +112,7 @@ export interface AssetDetailDrawerProps {
   isDeletingTx?: boolean;
   onClose: () => void;
   onEditAsset: (asset: Asset) => void;
+  onDeleteAsset?: (assetId: string) => Promise<void>;
   onUpdatePrice: (assetId: string, ticker: string, currentPriceCents: number | null) => void;
   onNewTransaction: (assetId: string) => void;
   onDeleteTransaction: (txId: string) => void;
@@ -121,10 +123,12 @@ export function AssetDetailDrawer({
   isDeletingTx = false,
   onClose,
   onEditAsset,
+  onDeleteAsset,
   onUpdatePrice,
   onNewTransaction,
   onDeleteTransaction,
 }: AssetDetailDrawerProps) {
+  const [deleteAssetError, setDeleteAssetError] = useState<string | null>(null);
   const detailQuery = useAssetDetail(assetId);
   const priceHistoryQuery = usePriceHistory(assetId);
   const txQuery = useInvestmentTransactions(assetId ? { assetId } : {});
@@ -184,7 +188,34 @@ export function AssetDetailDrawer({
               >
                 <Edit3 size={14} /> Editar Ativo
               </Button>
+              {onDeleteAsset && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={async () => {
+                    setDeleteAssetError(null);
+                    if (!window.confirm(`Deseja realmente excluir o ativo ${detail.asset.ticker}?`)) {
+                      return;
+                    }
+                    try {
+                      await onDeleteAsset(detail.asset.id);
+                      onClose();
+                    } catch (err) {
+                      setDeleteAssetError(
+                        err instanceof Error ? err.message : 'Não foi possível excluir o ativo.',
+                      );
+                    }
+                  }}
+                >
+                  <Trash2 size={14} /> Excluir Ativo
+                </Button>
+              )}
             </ActionsRow>
+            {deleteAssetError && (
+              <div style={{ color: '#EF4444', fontSize: '0.875rem', fontWeight: 500 }}>
+                {deleteAssetError}
+              </div>
+            )}
 
             <MetricsGrid>
               <MetricBox>

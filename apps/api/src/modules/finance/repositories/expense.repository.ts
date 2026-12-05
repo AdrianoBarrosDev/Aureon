@@ -11,6 +11,8 @@ export interface CreateExpenseDTO {
   due_date?: string | null;
   payment_status?: PaymentStatus;
   recurrence?: RecurrenceType;
+  recurrence_rule_id?: string | null;
+  occurrence_month?: string | null;
   notes?: string | null;
   credit_card_id?: string | null;
   invoice_month?: string | null;
@@ -28,6 +30,8 @@ export interface UpdateExpenseDTO {
   due_date?: string | null;
   payment_status?: PaymentStatus;
   recurrence?: RecurrenceType;
+  recurrence_rule_id?: string | null;
+  occurrence_month?: string | null;
   notes?: string | null;
   credit_card_id?: string | null;
   invoice_month?: string | null;
@@ -45,7 +49,8 @@ export class ExpenseRepository {
 
   findAll(): Expense[] {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+             recurrence_rule_id, occurrence_month, notes,
              credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
       FROM expenses
       ORDER BY expense_date DESC, created_at DESC
@@ -55,7 +60,8 @@ export class ExpenseRepository {
 
   findById(id: string): Expense | null {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+             recurrence_rule_id, occurrence_month, notes,
              credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
       FROM expenses
       WHERE id = ?
@@ -92,7 +98,8 @@ export class ExpenseRepository {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const query = `
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+             recurrence_rule_id, occurrence_month, notes,
              credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
       FROM expenses
       ${whereClause}
@@ -150,10 +157,11 @@ export class ExpenseRepository {
 
     const stmt = this.db.prepare(`
       INSERT INTO expenses (
-        id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence, notes,
+        id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+        recurrence_rule_id, occurrence_month, notes,
         credit_card_id, invoice_month, installment_group_id, installment_number, installment_total
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       id,
@@ -164,6 +172,8 @@ export class ExpenseRepository {
       dueDate,
       paymentStatus,
       recurrence,
+      dto.recurrence_rule_id ?? null,
+      dto.occurrence_month ?? null,
       notes,
       dto.credit_card_id ?? null,
       dto.invoice_month ?? null,
@@ -219,6 +229,33 @@ export class ExpenseRepository {
     );
 
     return this.findById(id);
+  }
+
+  findExistingRuleIdsForMonth(occurrenceMonth: string): Set<string> {
+    const stmt = this.db.prepare(`
+      SELECT recurrence_rule_id
+      FROM expenses
+      WHERE recurrence_rule_id IS NOT NULL AND occurrence_month = ?
+    `);
+    const rows = stmt.all(occurrenceMonth) as Array<{ recurrence_rule_id: string }>;
+    return new Set(rows.map((r) => r.recurrence_rule_id));
+  }
+
+  findByRuleId(ruleId: string): Expense[] {
+    const stmt = this.db.prepare(`
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+             recurrence_rule_id, occurrence_month, notes,
+             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
+      FROM expenses
+      WHERE recurrence_rule_id = ?
+    `);
+    return stmt.all(ruleId) as unknown as Expense[];
+  }
+
+  deleteByRuleId(ruleId: string): number {
+    const stmt = this.db.prepare(`DELETE FROM expenses WHERE recurrence_rule_id = ?`);
+    const info = stmt.run(ruleId) as { changes?: number };
+    return info.changes ?? 0;
   }
 
   delete(id: string): boolean {

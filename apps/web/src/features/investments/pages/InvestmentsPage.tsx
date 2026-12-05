@@ -120,12 +120,12 @@ export function InvestmentsPage() {
     <PageWrapper>
       <PageHeader>
         <TitleBlock>
-          <Title>Investimentos</Title>
+          <Title>Ações</Title>
           <Subtitle>Gestão de custódia, preço médio, cotações e rentabilidade.</Subtitle>
         </TitleBlock>
 
         <HeaderActions>
-          <HistoryLink to="/investments/transactions">
+          <HistoryLink to="/stocks/transactions">
             <Button variant="secondary" size="sm">
               <History size={16} /> Histórico
             </Button>
@@ -200,6 +200,9 @@ export function InvestmentsPage() {
         onEditAsset={(asset) => {
           setEditingAsset(asset);
           setAssetModalOpen(true);
+        }}
+        onDeleteAsset={async (assetId) => {
+          await mutations.deleteAsset.mutateAsync(assetId);
         }}
         onUpdatePrice={(assetId, ticker, currentPriceCents) =>
           setPriceTarget({ assetId, ticker, currentPriceCents })

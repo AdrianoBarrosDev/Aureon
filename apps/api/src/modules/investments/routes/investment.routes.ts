@@ -1,10 +1,12 @@
 import { Router } from 'express';
+import { FixedIncomeController } from '../controllers/fixed-income.controller.js';
 import { InvestmentController } from '../controllers/investment.controller.js';
 import { QuoteController } from '../controllers/quote.controller.js';
 
 export function createInvestmentsRouter(
   investmentController = new InvestmentController(),
   quoteController = new QuoteController(),
+  fixedIncomeController = new FixedIncomeController(),
 ): Router {
   const router = Router();
 
@@ -22,10 +24,18 @@ export function createInvestmentsRouter(
   // Investment Transactions
   router.get('/transactions', investmentController.listTransactions);
   router.post('/transactions', investmentController.recordTransaction);
+  router.patch('/transactions/:id', investmentController.updateTransaction);
   router.delete('/transactions/:id', investmentController.deleteTransaction);
 
   // Portfolio
   router.get('/portfolio', investmentController.getPortfolio);
+
+  // Fixed Income & Investment Settings
+  router.get('/fixed-income', fixedIncomeController.list);
+  router.post('/fixed-income', fixedIncomeController.create);
+  router.delete('/fixed-income/:id', fixedIncomeController.delete);
+  router.get('/settings', fixedIncomeController.getSettings);
+  router.put('/settings', fixedIncomeController.updateSettings);
 
   return router;
 }

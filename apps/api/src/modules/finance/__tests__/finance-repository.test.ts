@@ -116,6 +116,12 @@ describe('Finance Repositories', () => {
     );
     db.exec(fs.readFileSync(ccMigrationPath, 'utf-8'));
 
+    const recMigrationPath = path.resolve(
+      __dirname,
+      '../../../database/migrations/008_recurring_rules.sql',
+    );
+    db.exec(fs.readFileSync(recMigrationPath, 'utf-8'));
+
     categoryRepo = new CategoryRepository(db);
     incomeRepo = new IncomeRepository(db);
     expenseRepo = new ExpenseRepository(db);

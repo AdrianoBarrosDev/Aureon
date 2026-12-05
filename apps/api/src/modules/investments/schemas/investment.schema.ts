@@ -93,7 +93,25 @@ export const createInvestmentTransactionSchema = z.object({
     .max(500, 'Observações devem ter no máximo 500 caracteres')
     .optional()
     .nullable(),
-  record_cash_transaction: z.boolean().optional().default(false),
+  record_cash_transaction: z.boolean().optional().default(true),
+});
+
+export const updateInvestmentTransactionSchema = z.object({
+  transaction_date: z
+    .string()
+    .refine(isValidIsoDate, 'Data da operação deve estar no formato YYYY-MM-DD')
+    .optional(),
+  fees_cents: z
+    .number({ invalid_type_error: 'Taxas devem ser numéricas' })
+    .int('Taxas em centavos devem ser inteiras')
+    .nonnegative('Taxas não podem ser negativas')
+    .optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(500, 'Observações devem ter no máximo 500 caracteres')
+    .optional()
+    .nullable(),
 });
 
 export const upsertAssetPriceSchema = z.object({

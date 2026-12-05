@@ -13,6 +13,7 @@ export function useInvestmentMutations() {
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ['investments'] });
     void queryClient.invalidateQueries({ queryKey: ['finance'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
   const createAsset = useMutation({
@@ -36,6 +37,17 @@ export function useInvestmentMutations() {
     onSuccess: invalidateAll,
   });
 
+  const updateTransaction = useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: { transaction_date?: string; fees_cents?: number; notes?: string | null };
+    }) => investmentsApi.updateTransaction(id, payload),
+    onSuccess: invalidateAll,
+  });
+
   const deleteTransaction = useMutation({
     mutationFn: (id: string) => investmentsApi.deleteTransaction(id),
     onSuccess: invalidateAll,
@@ -52,6 +64,7 @@ export function useInvestmentMutations() {
     updateAsset,
     deleteAsset,
     recordTransaction,
+    updateTransaction,
     deleteTransaction,
     updatePrice,
   };
