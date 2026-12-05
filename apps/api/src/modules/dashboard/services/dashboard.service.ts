@@ -127,6 +127,11 @@ export class DashboardService {
     const financeSummary = this.financeService.getSummary(year, month, referenceDate);
     const portfolio = this.investmentService.getPortfolio();
     const fixedIncome = this.fixedIncomeService.list(referenceDate);
+    const lastDayPrevMonth = new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10);
+    const fixedIncomePrevMonth = this.fixedIncomeService.list(lastDayPrevMonth);
+    const fixedIncomeMonthYieldCents =
+      fixedIncome.summary.total_current_value_cents -
+      fixedIncomePrevMonth.summary.total_current_value_cents;
     const dividendsUpcoming = this.dividendService.getUpcoming(referenceDate, year);
 
     const cashBalanceCents = financeSummary.available_cash.available_cash_cents;
@@ -135,7 +140,7 @@ export class DashboardService {
     const totalInvestedCents =
       portfolio.summary.total_cost_basis_cents + fixedIncome.summary.total_principal_cents;
     const totalUnrealizedPnlCents =
-      portfolio.summary.total_unrealized_pnl_cents + fixedIncome.summary.total_yield_cents;
+      portfolio.summary.total_unrealized_pnl_cents + fixedIncomeMonthYieldCents;
 
     const consolidated = consolidateTotalPatrimony(cashBalanceCents, investmentValueCents);
 
