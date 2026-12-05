@@ -122,6 +122,22 @@ const Footer = styled.div`
   margin-top: ${({ theme }) => theme.spacing.sm};
 `;
 
+const CheckboxRow = styled.label`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  cursor: pointer;
+
+  input {
+    width: 16px;
+    height: 16px;
+    accent-color: ${({ theme }) => theme.colors.primary};
+    cursor: pointer;
+  }
+`;
+
 export function FixedIncomeModal({
   isOpen,
   isSubmitting = false,
@@ -137,6 +153,7 @@ export function FixedIncomeModal({
   const [principal, setPrincipal] = useState('');
   const [applicationDate, setApplicationDate] = useState(today);
   const [maturityDate, setMaturityDate] = useState('');
+  const [recordCashTransaction, setRecordCashTransaction] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -149,6 +166,7 @@ export function FixedIncomeModal({
     setPrincipal('');
     setApplicationDate(new Date().toISOString().slice(0, 10));
     setMaturityDate('');
+    setRecordCashTransaction(true);
     setError(null);
   }, [isOpen]);
 
@@ -186,6 +204,7 @@ export function FixedIncomeModal({
         principal_cents: principalCents,
         application_date: applicationDate,
         maturity_date: maturityDate || null,
+        record_cash_transaction: recordCashTransaction,
       });
       onClose();
     } catch (err) {
@@ -305,6 +324,15 @@ export function FixedIncomeModal({
               onChange={(e) => setMaturityDate(e.target.value)}
             />
           </Field>
+
+          <CheckboxRow>
+            <input
+              type="checkbox"
+              checked={recordCashTransaction}
+              onChange={(e) => setRecordCashTransaction(e.target.checked)}
+            />
+            <span>Refletir movimentação automaticamente no fluxo de caixa</span>
+          </CheckboxRow>
 
           {error && <ErrorText>{error}</ErrorText>}
 

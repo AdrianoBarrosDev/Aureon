@@ -165,4 +165,5 @@ export interface CreateFixedIncomePayload {
   application_date: string;
   maturity_date?: string | null;
   notes?: string | null;
+  record_cash_transaction?: boolean;
 }

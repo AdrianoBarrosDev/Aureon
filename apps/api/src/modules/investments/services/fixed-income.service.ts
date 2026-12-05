@@ -94,17 +94,19 @@ export class FixedIncomeService {
     };
   }
 
-  create(dto: CreateFixedIncomeDTO): FixedIncomeInvestment {
+  create(dto: CreateFixedIncomeDTO & { record_cash_transaction?: boolean }): FixedIncomeInvestment {
     return runTransaction(() => {
       const created = this.repo.create(dto);
-      this.cashTxRepo.create({
-        transaction_type: 'investment_deposit',
-        amount_cents: created.principal_cents,
-        transaction_date: created.application_date,
-        description: `Aplicação Renda Fixa: ${created.name}`,
-        reference_type: 'investment',
-        reference_id: created.id,
-      });
+      if (dto.record_cash_transaction !== false) {
+        this.cashTxRepo.create({
+          transaction_type: 'investment_deposit',
+          amount_cents: created.principal_cents,
+          transaction_date: created.application_date,
+          description: `Aplicação Renda Fixa: ${created.name}`,
+          reference_type: 'investment',
+          reference_id: created.id,
+        });
+      }
       return created;
     }, this.db);
   }

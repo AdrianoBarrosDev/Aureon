@@ -18,6 +18,7 @@ const createFixedIncomeSchema = z.object({
     .optional()
     .nullable(),
   notes: z.string().trim().max(500).optional().nullable(),
+  record_cash_transaction: z.boolean().optional().default(true),
 });
 
 const updateSettingsSchema = z.object({
