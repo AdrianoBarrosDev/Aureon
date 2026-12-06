@@ -1,6 +1,6 @@
 import type { Expense } from '../../finance/types';
 
-export type CreditCardBrand = 'visa' | 'mastercard' | 'elo' | 'amex' | 'other';
+export type CreditCardBrand = 'visa' | 'mastercard' | 'elo' | 'amex' | 'other' | 'vr';
 
 export type InvoiceStatus = 'open' | 'paid';
 
@@ -12,8 +12,9 @@ export interface CreditCard {
   brand: CreditCardBrand;
   last_four: string;
   limit_cents: number;
-  closing_day: number;
-  due_day: number;
+  closing_day: number | null;
+  due_day: number | null;
+  recharge_day: number | null;
   color: string;
   created_at: string;
   updated_at: string;
@@ -68,9 +69,30 @@ export interface CreateCreditCardPayload {
   brand: CreditCardBrand;
   last_four: string;
   limit_cents: number;
-  closing_day: number;
-  due_day: number;
+  closing_day: number | null;
+  due_day: number | null;
+  recharge_day?: number | null;
   color?: string;
 }
 
 export type UpdateCreditCardPayload = Partial<CreateCreditCardPayload>;
+
+export type CreditCardAnalyticsRange = '1m' | '6m' | '1y' | 'all';
+
+export interface MonthlySpendingPoint {
+  month: string;
+  total_cents: number;
+}
+
+export interface CategorySpendingPoint {
+  category_id: string;
+  category_name: string;
+  total_cents: number;
+  percentage: number;
+}
+
+export interface CreditCardAnalytics {
+  range: CreditCardAnalyticsRange;
+  monthly_spending: MonthlySpendingPoint[];
+  category_spending: CategorySpendingPoint[];
+}

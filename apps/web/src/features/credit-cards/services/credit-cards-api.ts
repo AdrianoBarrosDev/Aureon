@@ -3,6 +3,8 @@ import type {
   CreateCreditCardPayload,
   CreditCard,
   CreditCardAlert,
+  CreditCardAnalytics,
+  CreditCardAnalyticsRange,
   CreditCardInvoiceDetails,
   CreditCardListResponse,
   UpdateCreditCardPayload,
@@ -24,6 +26,9 @@ export const creditCardsApi = {
 
   getInvoice: (id: string, month: string) =>
     apiClient.get<CreditCardInvoiceDetails>(`/api/v1/credit-cards/${id}/invoices/${month}`),
+
+  getAnalytics: (id: string, range: CreditCardAnalyticsRange = '6m') =>
+    apiClient.get<CreditCardAnalytics>(`/api/v1/credit-cards/${id}/analytics?range=${range}`),
 
   payInvoice: (id: string, month: string, paidDate?: string) =>
     apiClient.post<CreditCardInvoiceDetails>(`/api/v1/credit-cards/${id}/invoices/${month}/pay`, {

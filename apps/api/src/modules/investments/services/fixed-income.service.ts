@@ -111,6 +111,37 @@ export class FixedIncomeService {
     }, this.db);
   }
 
+  redeem(
+    id: string,
+    dto: { yield_cents: number; redeem_date?: string },
+  ): { redeemed: boolean; total_amount_cents: number } {
+    const existing = this.repo.findById(id);
+    if (!existing) {
+      throw AppError.notFound('Investimento de renda fixa não encontrado', 'FIXED_INCOME_NOT_FOUND');
+    }
+
+    const totalAmountCents = existing.principal_cents + dto.yield_cents;
+    if (totalAmountCents <= 0) {
+      throw AppError.badRequest('Valor total de resgate deve ser maior que zero', 'INVALID_REDEEM_AMOUNT');
+    }
+
+    const redeemDate = dto.redeem_date || new Date().toISOString().slice(0, 10);
+
+    runTransaction(() => {
+      this.cashTxRepo.create({
+        transaction_type: 'investment_withdrawal',
+        amount_cents: totalAmountCents,
+        transaction_date: redeemDate,
+        description: `Resgate Renda Fixa: ${existing.name}`,
+        reference_type: 'investment',
+        reference_id: existing.id,
+      });
+      this.repo.delete(id);
+    }, this.db);
+
+    return { redeemed: true, total_amount_cents: totalAmountCents };
+  }
+
   delete(id: string): { deleted: boolean } {
     const existing = this.repo.findById(id);
     if (!existing) {

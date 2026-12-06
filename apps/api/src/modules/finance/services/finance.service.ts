@@ -384,12 +384,12 @@ export class FinanceService {
       }
 
       const baseInvoiceMonth =
-        dto.invoice_month ?? resolveInvoiceMonthForExpense(dto.expense_date, card.closing_day);
+        dto.invoice_month ?? resolveInvoiceMonthForExpense(dto.expense_date, card.closing_day ?? 25);
       const installments = Math.max(1, dto.installments ?? 1);
 
       return runTransaction(() => {
         if (installments === 1) {
-          const { due_date } = computeInvoiceDates(baseInvoiceMonth, card.closing_day, card.due_day);
+          const { due_date } = computeInvoiceDates(baseInvoiceMonth, card.closing_day ?? 25, card.due_day ?? 5);
           return this.expenseRepo.create({
             ...dto,
             payment_status: 'pending',
@@ -411,7 +411,7 @@ export class FinanceService {
         let firstExpense: Expense | null = null;
         for (let i = 0; i < installments; i++) {
           const invoiceMonth = addMonthsToYearMonth(baseInvoiceMonth, i);
-          const { due_date } = computeInvoiceDates(invoiceMonth, card.closing_day, card.due_day);
+          const { due_date } = computeInvoiceDates(invoiceMonth, card.closing_day ?? 25, card.due_day ?? 5);
           const shiftedYm = addMonthsToYearMonth(
             `${baseYear}-${String(baseMonth).padStart(2, '0')}`,
             i,

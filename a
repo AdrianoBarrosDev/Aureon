@@ -1,0 +1,128 @@
+[33mcommit c5fe5c8185459bd9e8e6fec10b667b5f00058cd9[m
+Author: Adriano Barros <adrianobarros101@gmail.com>
+Date:   Sat Dec 5 19:54:22 2026 -0300
+
+    Checkbox no novo investimento para ter a opção de não tirar o valor do caixa
+
+[1mdiff --git a/apps/api/src/modules/investments/controllers/fixed-income.controller.ts b/apps/api/src/modules/investments/controllers/fixed-income.controller.ts[m
+[1mindex 2270981..2251073 100644[m
+[1m--- a/apps/api/src/modules/investments/controllers/fixed-income.controller.ts[m
+[1m+++ b/apps/api/src/modules/investments/controllers/fixed-income.controller.ts[m
+[36m@@ -18,6 +18,7 @@[m [mconst createFixedIncomeSchema = z.object({[m
+     .optional()[m
+     .nullable(),[m
+   notes: z.string().trim().max(500).optional().nullable(),[m
+[32m+[m[32m  record_cash_transaction: z.boolean().optional().default(true),[m
+ });[m
+ [m
+ const updateSettingsSchema = z.object({[m
+[1mdiff --git a/apps/api/src/modules/investments/services/fixed-income.service.ts b/apps/api/src/modules/investments/services/fixed-income.service.ts[m
+[1mindex d0604a7..4678456 100644[m
+[1m--- a/apps/api/src/modules/investments/services/fixed-income.service.ts[m
+[1m+++ b/apps/api/src/modules/investments/services/fixed-income.service.ts[m
+[36m@@ -94,17 +94,19 @@[m [mexport class FixedIncomeService {[m
+     };[m
+   }[m
+ [m
+[31m-  create(dto: CreateFixedIncomeDTO): FixedIncomeInvestment {[m
+[32m+[m[32m  create(dto: CreateFixedIncomeDTO & { record_cash_transaction?: boolean }): FixedIncomeInvestment {[m
+     return runTransaction(() => {[m
+       const created = this.repo.create(dto);[m
+[31m-      this.cashTxRepo.create({[m
+[31m-        transaction_type: 'investment_deposit',[m
+[31m-        amount_cents: created.principal_cents,[m
+[31m-        transaction_date: created.application_date,[m
+[31m-        description: `Aplicação Renda Fixa: ${created.name}`,[m
+[31m-        reference_type: 'investment',[m
+[31m-        reference_id: created.id,[m
+[31m-      });[m
+[32m+[m[32m      if (dto.record_cash_transaction !== false) {[m
+[32m+[m[32m        this.cashTxRepo.create({[m
+[32m+[m[32m          transaction_type: 'investment_deposit',[m
+[32m+[m[32m          amount_cents: created.principal_cents,[m
+[32m+[m[32m          transaction_date: created.application_date,[m
+[32m+[m[32m          description: `Aplicação Renda Fixa: ${created.name}`,[m
+[32m+[m[32m          reference_type: 'investment',[m
+[32m+[m[32m          reference_id: created.id,[m
+[32m+[m[32m        });[m
+[32m+[m[32m      }[m
+       return created;[m
+     }, this.db);[m
+   }[m
+[1mdiff --git a/apps/web/src/features/investments/components/FixedIncomeModal/index.tsx b/apps/web/src/features/investments/components/FixedIncomeModal/index.tsx[m
+[1mindex 7ed198b..6d60135 100644[m
+[1m--- a/apps/web/src/features/investments/components/FixedIncomeModal/index.tsx[m
+[1m+++ b/apps/web/src/features/investments/components/FixedIncomeModal/index.tsx[m
+[36m@@ -122,6 +122,22 @@[m [mconst Footer = styled.div`[m
+   margin-top: ${({ theme }) => theme.spacing.sm};[m
+ `;[m
+ [m
+[32m+[m[32mconst CheckboxRow = styled.label`[m
+[32m+[m[32m  display: flex;[m
+[32m+[m[32m  align-items: center;[m
+[32m+[m[32m  gap: 8px;[m
+[32m+[m[32m  font-size: 0.875rem;[m
+[32m+[m[32m  color: ${({ theme }) => theme.colors.textSecondary};[m
+[32m+[m[32m  cursor: pointer;[m
+[32m+[m
+[32m+[m[32m  input {[m
+[32m+[m[32m    width: 16px;[m
+[32m+[m[32m    height: 16px;[m
+[32m+[m[32m    accent-color: ${({ theme }) => theme.colors.primary};[m
+[32m+[m[32m    cursor: pointer;[m
+[32m+[m[32m  }[m
+[32m+[m[32m`;[m
+[32m+[m
+ export function FixedIncomeModal({[m
+   isOpen,[m
+   isSubmitting = false,[m
+[36m@@ -137,6 +153,7 @@[m [mexport function FixedIncomeModal({[m
+   const [principal, setPrincipal] = useState('');[m
+   const [applicationDate, setApplicationDate] = useState(today);[m
+   const [maturityDate, setMaturityDate] = useState('');[m
+[32m+[m[32m  const [recordCashTransaction, setRecordCashTransaction] = useState(true);[m
+   const [error, setError] = useState<string | null>(null);[m
+ [m
+   useEffect(() => {[m
+[36m@@ -149,6 +166,7 @@[m [mexport function FixedIncomeModal({[m
+     setPrincipal('');[m
+     setApplicationDate(new Date().toISOString().slice(0, 10));[m
+     setMaturityDate('');[m
+[32m+[m[32m    setRecordCashTransaction(true);[m
+     setError(null);[m
+   }, [isOpen]);[m
+ [m
+[36m@@ -186,6 +204,7 @@[m [mexport function FixedIncomeModal({[m
+         principal_cents: principalCents,[m
+         application_date: applicationDate,[m
+         maturity_date: maturityDate || null,[m
+[32m+[m[32m        record_cash_transaction: recordCashTransaction,[m
+       });[m
+       onClose();[m
+     } catch (err) {[m
+[36m@@ -306,6 +325,15 @@[m [mexport function FixedIncomeModal({[m
+             />[m
+           </Field>[m
+ [m
+[32m+[m[32m          <CheckboxRow>[m
+[32m+[m[32m            <input[m
+[32m+[m[32m              type="checkbox"[m
+[32m+[m[32m              checked={recordCashTransaction}[m
+[32m+[m[32m              onChange={(e) => setRecordCashTransaction(e.target.checked)}[m
+[32m+[m[32m            />[m
+[32m+[m[32m            <span>Refletir movimentação automaticamente no fluxo de caixa</span>[m
+[32m+[m[32m          </CheckboxRow>[m
+[32m+[m
+           {error && <ErrorText>{error}</ErrorText>}[m
+ [m
+           <Footer>[m
+[1mdiff --git a/apps/web/src/features/investments/types/index.ts b/apps/web/src/features/investments/types/index.ts[m
+[1mindex a2b7486..688f3d4 100644[m
+[1m--- a/apps/web/src/features/investments/types/index.ts[m
+[1m+++ b/apps/web/src/features/investments/types/index.ts[m
+[36m@@ -165,4 +165,5 @@[m [mexport interface CreateFixedIncomePayload {[m
+   application_date: string;[m
+   maturity_date?: string | null;[m
+   notes?: string | null;[m
+[32m+[m[32m  record_cash_transaction?: boolean;[m
+ }[m

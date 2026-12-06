@@ -110,4 +110,19 @@ export class CreditCardController {
       next(error);
     }
   };
+
+  getAnalytics = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const rawRange = typeof req.query.range === 'string' ? req.query.range : '6m';
+      const validRanges = ['1m', '6m', '1y', 'all'] as const;
+      const range = validRanges.includes(rawRange as (typeof validRanges)[number])
+        ? (rawRange as (typeof validRanges)[number])
+        : '6m';
+      const analytics = this.service.getAnalytics(id, range);
+      sendSuccess(res, analytics);
+    } catch (error) {
+      next(error);
+    }
+  };
 }

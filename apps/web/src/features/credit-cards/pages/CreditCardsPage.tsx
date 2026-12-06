@@ -24,6 +24,7 @@ import { useFinanceMutations } from '../../finance/hooks/useFinanceMutations';
 import { financeApi } from '../../finance/services/finance-api';
 import type { CreateExpensePayload } from '../../finance/types';
 import { CreditCardModal } from '../components/CreditCardModal';
+import { CreditCardAnalyticsSection } from '../components/CreditCardAnalyticsSection';
 import { CreditCardVisual } from '../components/CreditCardVisual';
 import {
   useCreditCardAlerts,
@@ -560,6 +561,8 @@ export function CreditCardsPage() {
           )}
         </Card>
       )}
+
+      {selectedCard && <CreditCardAnalyticsSection cardId={selectedCard.id} />}
 
       <CreditCardModal
         isOpen={cardModalOpen}

@@ -25,6 +25,14 @@ const updateSettingsSchema = z.object({
   cdi_annual_rate: z.number().positive('Taxa CDI deve ser maior que zero').max(200),
 });
 
+const redeemFixedIncomeSchema = z.object({
+  yield_cents: z.number().int(),
+  redeem_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data deve estar no formato YYYY-MM-DD')
+    .optional(),
+});
+
 export class FixedIncomeController {
   constructor(private readonly service: FixedIncomeService = new FixedIncomeService()) {}
 
@@ -42,6 +50,20 @@ export class FixedIncomeController {
       const payload = createFixedIncomeSchema.parse(req.body);
       const created = this.service.create(payload);
       sendSuccess(res, created, 201);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  redeem = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = req.params.id;
+      if (!id || typeof id !== 'string') {
+        throw AppError.badRequest('ID obrigatório', 'INVALID_ID');
+      }
+      const payload = redeemFixedIncomeSchema.parse(req.body);
+      const result = this.service.redeem(id, payload);
+      sendSuccess(res, result);
     } catch (error) {
       next(error);
     }

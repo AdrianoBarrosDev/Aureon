@@ -8,8 +8,9 @@ export interface CreateCreditCardDTO {
   brand?: CreditCardBrand;
   last_four: string;
   limit_cents: number;
-  closing_day: number;
-  due_day: number;
+  closing_day?: number | null;
+  due_day?: number | null;
+  recharge_day?: number | null;
   color?: string;
 }
 
@@ -18,8 +19,9 @@ export interface UpdateCreditCardDTO {
   brand?: CreditCardBrand;
   last_four?: string;
   limit_cents?: number;
-  closing_day?: number;
-  due_day?: number;
+  closing_day?: number | null;
+  due_day?: number | null;
+  recharge_day?: number | null;
   color?: string;
 }
 
@@ -28,7 +30,7 @@ export class CreditCardRepository {
 
   findAll(): CreditCard[] {
     const stmt = this.db.prepare(`
-      SELECT id, name, brand, last_four, limit_cents, closing_day, due_day, color, created_at, updated_at
+      SELECT id, name, brand, last_four, limit_cents, closing_day, due_day, recharge_day, color, created_at, updated_at
       FROM credit_cards
       ORDER BY created_at ASC
     `);
@@ -37,7 +39,7 @@ export class CreditCardRepository {
 
   findById(id: string): CreditCard | null {
     const stmt = this.db.prepare(`
-      SELECT id, name, brand, last_four, limit_cents, closing_day, due_day, color, created_at, updated_at
+      SELECT id, name, brand, last_four, limit_cents, closing_day, due_day, recharge_day, color, created_at, updated_at
       FROM credit_cards
       WHERE id = ?
     `);
@@ -48,8 +50,8 @@ export class CreditCardRepository {
   create(dto: CreateCreditCardDTO): CreditCard {
     const id = dto.id ?? randomUUID();
     const stmt = this.db.prepare(`
-      INSERT INTO credit_cards (id, name, brand, last_four, limit_cents, closing_day, due_day, color)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO credit_cards (id, name, brand, last_four, limit_cents, closing_day, due_day, recharge_day, color)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       id,
@@ -57,8 +59,9 @@ export class CreditCardRepository {
       dto.brand ?? 'mastercard',
       dto.last_four,
       dto.limit_cents,
-      dto.closing_day,
-      dto.due_day,
+      dto.closing_day ?? null,
+      dto.due_day ?? null,
+      dto.recharge_day ?? null,
       dto.color ?? '#133C2E',
     );
 
@@ -83,6 +86,7 @@ export class CreditCardRepository {
           limit_cents = ?,
           closing_day = ?,
           due_day = ?,
+          recharge_day = ?,
           color = ?,
           updated_at = datetime('now')
       WHERE id = ?
@@ -92,8 +96,9 @@ export class CreditCardRepository {
       dto.brand ?? existing.brand,
       dto.last_four ?? existing.last_four,
       dto.limit_cents ?? existing.limit_cents,
-      dto.closing_day ?? existing.closing_day,
-      dto.due_day ?? existing.due_day,
+      dto.closing_day !== undefined ? dto.closing_day : existing.closing_day,
+      dto.due_day !== undefined ? dto.due_day : existing.due_day,
+      dto.recharge_day !== undefined ? dto.recharge_day : existing.recharge_day,
       dto.color ?? existing.color,
       id,
     );

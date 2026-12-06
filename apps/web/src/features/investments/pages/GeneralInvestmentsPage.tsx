@@ -7,12 +7,13 @@ import { Card } from '../../../components/common/Card';
 import { EmptyState } from '../../../components/common/EmptyState';
 import { LoadingState } from '../../../components/common/LoadingState';
 import { FixedIncomeModal } from '../components/FixedIncomeModal';
+import { RedeemFixedIncomeModal } from '../components/RedeemFixedIncomeModal';
 import { InvestmentSettingsModal } from '../components/InvestmentSettingsModal';
 import { PortfolioTable } from '../components/PortfolioTable';
 import { useFixedIncome, useFixedIncomeMutations } from '../hooks/useFixedIncome';
 import { usePortfolio } from '../hooks/usePortfolio';
 import { formatCentsToBRL } from '../schemas/investment-form.schema';
-import type { FixedIncomeIndexer, FixedIncomeProductType } from '../types';
+import type { FixedIncomeIndexer, FixedIncomeItem, FixedIncomeProductType } from '../types';
 
 const PageWrapper = styled.div`
   display: flex;
@@ -179,6 +180,7 @@ function formatRate(indexer: FixedIncomeIndexer, rateValue: number): string {
 export function GeneralInvestmentsPage() {
   const navigate = useNavigate();
   const [modalOpen, setModalOpen] = useState(false);
+  const [redeemItem, setRedeemItem] = useState<FixedIncomeItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const fixedIncomeQuery = useFixedIncome();
@@ -311,18 +313,28 @@ export function GeneralInvestmentsPage() {
                           <strong>{formatCentsToBRL(item.current_value_cents)}</strong>
                         </Td>
                         <Td $align="right">
-                          <DeleteBtn
-                            type="button"
-                            title="Excluir investimento"
-                            aria-label={`Excluir ${item.name}`}
-                            onClick={() => {
-                              if (window.confirm(`Deseja excluir "${item.name}"?`)) {
-                                void mutations.deleteFixedIncome.mutateAsync(item.id);
-                              }
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </DeleteBtn>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setRedeemItem(item)}
+                            >
+                              Resgatar
+                            </Button>
+                            <DeleteBtn
+                              type="button"
+                              title="Excluir investimento"
+                              aria-label={`Excluir ${item.name}`}
+                              onClick={() => {
+                                if (window.confirm(`Deseja excluir "${item.name}"?`)) {
+                                  void mutations.deleteFixedIncome.mutateAsync(item.id);
+                                }
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </DeleteBtn>
+                          </div>
                         </Td>
                       </Tr>
                     ))}
@@ -352,6 +364,16 @@ export function GeneralInvestmentsPage() {
         onClose={() => setModalOpen(false)}
         onSubmit={async (payload) => {
           await mutations.createFixedIncome.mutateAsync(payload);
+        }}
+      />
+
+      <RedeemFixedIncomeModal
+        isOpen={Boolean(redeemItem)}
+        item={redeemItem}
+        isSubmitting={mutations.redeemFixedIncome.isPending}
+        onClose={() => setRedeemItem(null)}
+        onConfirm={async (payload) => {
+          await mutations.redeemFixedIncome.mutateAsync(payload);
         }}
       />
 

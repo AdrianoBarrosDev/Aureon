@@ -11,6 +11,8 @@ import { InvoiceRepository } from '../repositories/invoice.repository.js';
 import type {
   CreditCard,
   CreditCardAlert,
+  CreditCardAnalytics,
+  CreditCardAnalyticsRange,
   CreditCardInvoiceDetails,
   CreditCardListResponse,
   CreditCardWithSummary,
@@ -124,7 +126,7 @@ export class CreditCardService {
     referenceDate: string,
   ): InvoiceSummary {
     const stored = this.invoiceRepo.findByCardAndMonth(card.id, competenceMonth);
-    const computed = computeInvoiceDates(competenceMonth, card.closing_day, card.due_day);
+    const computed = computeInvoiceDates(competenceMonth, card.closing_day ?? 25, card.due_day ?? 5);
     const closingDate = stored?.closing_date ?? computed.closing_date;
     const dueDate = stored?.due_date ?? computed.due_date;
     const status = stored?.status ?? 'open';
@@ -157,7 +159,7 @@ export class CreditCardService {
     const cards = this.cardRepo.findAll();
 
     const cardsWithSummary: CreditCardWithSummary[] = cards.map((card) => {
-      const currentMonth = resolveInvoiceMonthForExpense(referenceDate, card.closing_day);
+      const currentMonth = resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25);
       const currentInvoice = this.buildInvoiceSummary(card, currentMonth, referenceDate);
       const usedLimitCents = this.invoiceRepo.sumPendingByCard(card.id);
       const availableLimitCents = Math.max(0, card.limit_cents - usedLimitCents);
@@ -207,8 +209,51 @@ export class CreditCardService {
     return alerts.sort((a, b) => a.days_until_due - b.days_until_due);
   }
 
+  private syncVrIncome(card: CreditCard): void {
+    if (card.brand !== 'vr') {
+      this.db.prepare('DELETE FROM income WHERE credit_card_id = ?').run(card.id);
+      return;
+    }
+
+    const day = String(card.recharge_day ?? 1).padStart(2, '0');
+    const yearMonth = new Date().toISOString().slice(0, 7);
+    const receivedDate = `${yearMonth}-${day}`;
+    const description = `Recarga VR - ${card.name}`;
+
+    const existing = this.db
+      .prepare('SELECT id FROM income WHERE credit_card_id = ?')
+      .get(card.id) as { id: string } | undefined;
+
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE income
+           SET description = ?, amount_cents = ?, received_date = ?, recurrence = 'monthly', updated_at = datetime('now')
+           WHERE id = ?`,
+        )
+        .run(description, card.limit_cents, receivedDate, existing.id);
+      return;
+    }
+
+    const category = this.db
+      .prepare("SELECT id FROM financial_categories WHERE type = 'income' LIMIT 1")
+      .get() as { id: string } | undefined;
+
+    if (!category) return;
+
+    const id = crypto.randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO income (id, category_id, description, amount_cents, received_date, recurrence, credit_card_id)
+         VALUES (?, ?, ?, ?, ?, 'monthly', ?)`,
+      )
+      .run(id, category.id, description, card.limit_cents, receivedDate, card.id);
+  }
+
   createCard(dto: CreateCreditCardDTO): CreditCard {
-    return this.cardRepo.create(dto);
+    const created = this.cardRepo.create(dto);
+    this.syncVrIncome(created);
+    return created;
   }
 
   updateCard(id: string, dto: UpdateCreditCardDTO): CreditCard {
@@ -217,6 +262,7 @@ export class CreditCardService {
     if (!updated) {
       throw AppError.notFound('Cartão de crédito não encontrado', 'CREDIT_CARD_NOT_FOUND');
     }
+    this.syncVrIncome(updated);
     return updated;
   }
 
@@ -258,8 +304,8 @@ export class CreditCardService {
       const totalCents = this.invoiceRepo.sumExpensesForInvoice(cardId, competenceMonth);
       const { closing_date, due_date } = computeInvoiceDates(
         competenceMonth,
-        card.closing_day,
-        card.due_day,
+        card.closing_day ?? 25,
+        card.due_day ?? 5,
       );
 
       const invoice = this.invoiceRepo.upsert({
@@ -298,8 +344,8 @@ export class CreditCardService {
       const existing = this.invoiceRepo.findByCardAndMonth(cardId, competenceMonth);
       const { closing_date, due_date } = computeInvoiceDates(
         competenceMonth,
-        card.closing_day,
-        card.due_day,
+        card.closing_day ?? 25,
+        card.due_day ?? 5,
       );
 
       if (existing) {
@@ -320,5 +366,67 @@ export class CreditCardService {
     }, this.db);
 
     return this.getInvoiceDetails(cardId, competenceMonth);
+  }
+
+  getAnalytics(cardId: string, range: CreditCardAnalyticsRange = '6m'): CreditCardAnalytics {
+    this.assertCardExists(cardId);
+
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+    let startMonth: string | null = null;
+    if (range === '1m') startMonth = currentMonth;
+    else if (range === '6m') startMonth = addMonthsToYearMonth(currentMonth, -5);
+    else if (range === '1y') startMonth = addMonthsToYearMonth(currentMonth, -11);
+
+    const whereClause = startMonth
+      ? `e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) >= ?`
+      : `e.credit_card_id = ?`;
+    const params = startMonth ? [cardId, startMonth] : [cardId];
+
+    const monthlyRows = this.db
+      .prepare(
+        `
+        SELECT
+          COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) AS month,
+          CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
+        FROM expenses e
+        WHERE ${whereClause}
+        GROUP BY month
+        ORDER BY month ASC
+      `,
+      )
+      .all(...params) as Array<{ month: string; total_cents: number }>;
+
+    const categoryRows = this.db
+      .prepare(
+        `
+        SELECT
+          COALESCE(e.category_id, 'uncategorized') AS category_id,
+          COALESCE(c.name, 'Sem categoria') AS category_name,
+          CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
+        FROM expenses e
+        LEFT JOIN categories c ON c.id = e.category_id
+        WHERE ${whereClause}
+        GROUP BY COALESCE(e.category_id, 'uncategorized'), COALESCE(c.name, 'Sem categoria')
+        ORDER BY total_cents DESC
+      `,
+      )
+      .all(...params) as Array<{ category_id: string; category_name: string; total_cents: number }>;
+
+    const totalAll = categoryRows.reduce((acc, r) => acc + Number(r.total_cents), 0);
+
+    return {
+      range,
+      monthly_spending: monthlyRows.map((r) => ({
+        month: r.month,
+        total_cents: Number(r.total_cents),
+      })),
+      category_spending: categoryRows.map((r) => ({
+        category_id: r.category_id,
+        category_name: r.category_name,
+        total_cents: Number(r.total_cents),
+        percentage: totalAll > 0 ? Math.round((Number(r.total_cents) / totalAll) * 1000) / 10 : 0,
+      })),
+    };
   }
 }

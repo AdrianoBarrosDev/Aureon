@@ -88,6 +88,12 @@ export const investmentsApi = {
   createFixedIncome: (payload: CreateFixedIncomePayload) =>
     apiClient.post<FixedIncomeItem>('/api/v1/investments/fixed-income', payload),
 
+  redeemFixedIncome: (id: string, payload: { yield_cents: number; redeem_date?: string }) =>
+    apiClient.post<{ redeemed: boolean; total_amount_cents: number }>(
+      `/api/v1/investments/fixed-income/${id}/redeem`,
+      payload,
+    ),
+
   deleteFixedIncome: (id: string) =>
     apiClient.delete<{ deleted: boolean }>(`/api/v1/investments/fixed-income/${id}`),
 

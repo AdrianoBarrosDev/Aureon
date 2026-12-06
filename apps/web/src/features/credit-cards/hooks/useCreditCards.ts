@@ -1,12 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { creditCardsApi } from '../services/credit-cards-api';
-import type { CreateCreditCardPayload, UpdateCreditCardPayload } from '../types';
+import type {
+  CreateCreditCardPayload,
+  CreditCardAnalyticsRange,
+  UpdateCreditCardPayload,
+} from '../types';
 
 export const CREDIT_CARDS_KEYS = {
   all: ['credit-cards'] as const,
   list: () => [...CREDIT_CARDS_KEYS.all, 'list'] as const,
   alerts: () => [...CREDIT_CARDS_KEYS.all, 'alerts'] as const,
   invoice: (id: string, month: string) => [...CREDIT_CARDS_KEYS.all, 'invoice', id, month] as const,
+  analytics: (id: string, range: CreditCardAnalyticsRange) =>
+    [...CREDIT_CARDS_KEYS.all, 'analytics', id, range] as const,
 };
 
 export function useCreditCards() {
@@ -28,6 +34,14 @@ export function useCreditCardInvoice(cardId: string | null, month: string) {
     queryKey: CREDIT_CARDS_KEYS.invoice(cardId ?? '', month),
     queryFn: () => creditCardsApi.getInvoice(cardId!, month),
     enabled: Boolean(cardId && month),
+  });
+}
+
+export function useCreditCardAnalytics(cardId: string | null, range: CreditCardAnalyticsRange) {
+  return useQuery({
+    queryKey: CREDIT_CARDS_KEYS.analytics(cardId ?? '', range),
+    queryFn: () => creditCardsApi.getAnalytics(cardId!, range),
+    enabled: Boolean(cardId),
   });
 }
 

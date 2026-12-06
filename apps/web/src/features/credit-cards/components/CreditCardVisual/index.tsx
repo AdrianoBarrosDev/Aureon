@@ -18,6 +18,7 @@ const BRAND_LABELS: Record<CreditCardBrand, string> = {
   visa: 'Visa',
   elo: 'Elo',
   amex: 'Amex',
+  vr: 'VR',
   other: 'Cartão',
 };
 

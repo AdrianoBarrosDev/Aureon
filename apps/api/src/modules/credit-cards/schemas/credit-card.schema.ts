@@ -3,9 +3,9 @@ import { z } from 'zod';
 export const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 const HEX_COLOR_REGEX = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
-export const createCreditCardSchema = z.object({
+const baseCreditCardSchema = z.object({
   name: z.string().trim().min(1, 'Nome do cartão é obrigatório').max(60),
-  brand: z.enum(['visa', 'mastercard', 'elo', 'amex', 'other']).default('mastercard'),
+  brand: z.enum(['visa', 'mastercard', 'elo', 'amex', 'other', 'vr']).default('mastercard'),
   last_four: z
     .string()
     .trim()
@@ -18,12 +18,23 @@ export const createCreditCardSchema = z.object({
     .number()
     .int()
     .min(1, 'Dia de fechamento deve estar entre 1 e 31')
-    .max(31, 'Dia de fechamento deve estar entre 1 e 31'),
+    .max(31, 'Dia de fechamento deve estar entre 1 e 31')
+    .nullable()
+    .optional(),
   due_day: z
     .number()
     .int()
     .min(1, 'Dia de vencimento deve estar entre 1 e 31')
-    .max(31, 'Dia de vencimento deve estar entre 1 e 31'),
+    .max(31, 'Dia de vencimento deve estar entre 1 e 31')
+    .nullable()
+    .optional(),
+  recharge_day: z
+    .number()
+    .int()
+    .min(1, 'Dia de recarga deve estar entre 1 e 31')
+    .max(31, 'Dia de recarga deve estar entre 1 e 31')
+    .nullable()
+    .optional(),
   color: z
     .string()
     .trim()
@@ -31,7 +42,34 @@ export const createCreditCardSchema = z.object({
     .default('#133C2E'),
 });
 
-export const updateCreditCardSchema = createCreditCardSchema.partial();
+export const createCreditCardSchema = baseCreditCardSchema.superRefine((data, ctx) => {
+  if (data.brand === 'vr') {
+    if (!data.recharge_day) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Dia de recarga é obrigatório para cartão VR',
+        path: ['recharge_day'],
+      });
+    }
+  } else {
+    if (!data.closing_day) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Dia de fechamento é obrigatório',
+        path: ['closing_day'],
+      });
+    }
+    if (!data.due_day) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Dia de vencimento é obrigatório',
+        path: ['due_day'],
+      });
+    }
+  }
+});
+
+export const updateCreditCardSchema = baseCreditCardSchema.partial();
 
 export const payInvoiceSchema = z.object({
   paid_date: z

@@ -27,6 +27,12 @@ export function useFixedIncomeMutations() {
     onSuccess: invalidateAll,
   });
 
+  const redeemFixedIncome = useMutation({
+    mutationFn: ({ id, yield_cents, redeem_date }: { id: string; yield_cents: number; redeem_date?: string }) =>
+      investmentsApi.redeemFixedIncome(id, { yield_cents, redeem_date }),
+    onSuccess: invalidateAll,
+  });
+
   const deleteFixedIncome = useMutation({
     mutationFn: (id: string) => investmentsApi.deleteFixedIncome(id),
     onSuccess: invalidateAll,
@@ -40,6 +46,7 @@ export function useFixedIncomeMutations() {
 
   return {
     createFixedIncome,
+    redeemFixedIncome,
     deleteFixedIncome,
     updateSettings,
   };

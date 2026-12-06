@@ -134,8 +134,9 @@ export function ExpenseModal({
 
   const paymentStatus = watch('payment_status');
   const selectedCardId = watch('credit_card_id');
-  const expenseDate = watch('expense_date');
   const selectedCard = cards.find((c) => c.id === selectedCardId) ?? null;
+  const isVrCard = selectedCard?.brand === 'vr';
+  const expenseDate = watch('expense_date');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -236,7 +237,7 @@ export function ExpenseModal({
 
           <RowFields>
             <Field>
-              <Label htmlFor="expense-card">Cartão de Crédito (opcional)</Label>
+              <Label htmlFor="expense-card">Cartão (opcional)</Label>
               <Select id="expense-card" {...register('credit_card_id')}>
                 <option value="">Nenhum / À vista em conta</option>
                 {cards.map((card) => (
@@ -264,10 +265,17 @@ export function ExpenseModal({
           {selectedCard ? (
             <CardInfoBox>
               <CreditCard size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-              <span>
-                1ª fatura prevista: <strong>{predictInvoiceMonth(expenseDate, selectedCard.closing_day)}</strong>{' '}
-                (fecha dia {selectedCard.closing_day}). Não debita do caixa até o pagamento da fatura.
-              </span>
+              {isVrCard ? (
+                <span>
+                  Cartão VR: lançamento sempre à vista, descontado do saldo mensal de recarga.
+                </span>
+              ) : (
+                <span>
+                  1ª fatura prevista:{' '}
+                  <strong>{predictInvoiceMonth(expenseDate, selectedCard.closing_day ?? 25)}</strong>{' '}
+                  (fecha dia {selectedCard.closing_day ?? 25}). Não debita do caixa até o pagamento da fatura.
+                </span>
+              )}
             </CardInfoBox>
           ) : (
             <>

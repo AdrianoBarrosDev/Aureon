@@ -33,6 +33,7 @@ export function createInvestmentsRouter(
   // Fixed Income & Investment Settings
   router.get('/fixed-income', fixedIncomeController.list);
   router.post('/fixed-income', fixedIncomeController.create);
+  router.post('/fixed-income/:id/redeem', fixedIncomeController.redeem);
   router.delete('/fixed-income/:id', fixedIncomeController.delete);
   router.get('/settings', fixedIncomeController.getSettings);
   router.put('/settings', fixedIncomeController.updateSettings);

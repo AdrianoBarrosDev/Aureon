@@ -10,6 +10,7 @@ export function createCreditCardsRouter(controller = new CreditCardController())
   router.put('/:id', controller.updateCard);
   router.delete('/:id', controller.deleteCard);
 
+  router.get('/:id/analytics', controller.getAnalytics);
   router.get('/:id/invoices/:month', controller.getInvoice);
   router.post('/:id/invoices/:month/pay', controller.payInvoice);
   router.post('/:id/invoices/:month/reopen', controller.reopenInvoice);
