@@ -55,10 +55,21 @@ export function runMigrations(
     const filePath = path.join(migrationsDir, file);
     const sql = fs.readFileSync(filePath, 'utf-8');
 
-    runTransaction((txDb) => {
-      txDb.exec(sql);
-      txDb.prepare('INSERT INTO _migrations (name) VALUES (?)').run(file);
-    }, db);
+    const togglesForeignKeys = /PRAGMA\s+foreign_keys\s*=\s*OFF/i.test(sql);
+    if (togglesForeignKeys) {
+      db.exec('PRAGMA foreign_keys = OFF;');
+    }
+
+    try {
+      runTransaction((txDb) => {
+        txDb.exec(sql);
+        txDb.prepare('INSERT INTO _migrations (name) VALUES (?)').run(file);
+      }, db);
+    } finally {
+      if (togglesForeignKeys) {
+        db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
 
     applied.push(file);
   }

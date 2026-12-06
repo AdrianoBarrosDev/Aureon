@@ -383,11 +383,25 @@ export class FinanceService {
         throw AppError.notFound('Cartão de crédito não encontrado', 'CREDIT_CARD_NOT_FOUND');
       }
 
-      const baseInvoiceMonth =
-        dto.invoice_month ?? resolveInvoiceMonthForExpense(dto.expense_date, card.closing_day ?? 25);
-      const installments = Math.max(1, dto.installments ?? 1);
+      const isVrCard = card.brand === 'vr';
+      const baseInvoiceMonth = isVrCard
+        ? dto.expense_date.slice(0, 7)
+        : (dto.invoice_month ?? resolveInvoiceMonthForExpense(dto.expense_date, card.closing_day ?? 25));
+      const installments = isVrCard ? 1 : Math.max(1, dto.installments ?? 1);
 
       return runTransaction(() => {
+        if (isVrCard) {
+          return this.expenseRepo.create({
+            ...dto,
+            payment_status: 'paid',
+            invoice_month: baseInvoiceMonth,
+            due_date: null,
+            installment_group_id: null,
+            installment_number: null,
+            installment_total: null,
+          });
+        }
+
         if (installments === 1) {
           const { due_date } = computeInvoiceDates(baseInvoiceMonth, card.closing_day ?? 25, card.due_day ?? 5);
           return this.expenseRepo.create({

@@ -159,9 +159,15 @@ export class CreditCardService {
     const cards = this.cardRepo.findAll();
 
     const cardsWithSummary: CreditCardWithSummary[] = cards.map((card) => {
-      const currentMonth = resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25);
+      const currentMonth =
+        card.brand === 'vr'
+          ? referenceDate.slice(0, 7)
+          : resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25);
       const currentInvoice = this.buildInvoiceSummary(card, currentMonth, referenceDate);
-      const usedLimitCents = this.invoiceRepo.sumPendingByCard(card.id);
+      const usedLimitCents =
+        card.brand === 'vr'
+          ? this.invoiceRepo.sumExpensesForInvoice(card.id, currentMonth)
+          : this.invoiceRepo.sumPendingByCard(card.id);
       const availableLimitCents = Math.max(0, card.limit_cents - usedLimitCents);
 
       return {
@@ -185,6 +191,7 @@ export class CreditCardService {
     const alerts: CreditCardAlert[] = [];
 
     for (const card of cards) {
+      if (card.brand === 'vr') continue;
       const pendingMonths = this.invoiceRepo.listDistinctPendingMonthsByCard(card.id);
       for (const item of pendingMonths) {
         if (item.total_cents <= 0) continue;
@@ -236,7 +243,7 @@ export class CreditCardService {
     }
 
     const category = this.db
-      .prepare("SELECT id FROM financial_categories WHERE type = 'income' LIMIT 1")
+      .prepare("SELECT id FROM financial_categories WHERE category_type = 'income' LIMIT 1")
       .get() as { id: string } | undefined;
 
     if (!category) return;
@@ -405,7 +412,7 @@ export class CreditCardService {
           COALESCE(c.name, 'Sem categoria') AS category_name,
           CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
         FROM expenses e
-        LEFT JOIN categories c ON c.id = e.category_id
+        LEFT JOIN financial_categories c ON c.id = e.category_id
         WHERE ${whereClause}
         GROUP BY COALESCE(e.category_id, 'uncategorized'), COALESCE(c.name, 'Sem categoria')
         ORDER BY total_cents DESC
