@@ -1,8 +1,12 @@
-import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowDown, Plus } from 'lucide-react';
 import styled from 'styled-components';
 import { Button } from '../../../components/common/Button';
 import { Card } from '../../../components/common/Card';
+import {
+  SpendingAnalyticsSection,
+  type SpendingAnalyticsMode,
+} from '../../../components/common/SpendingAnalyticsSection';
 import { CashFlowChart } from '../components/CashFlowChart';
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
 import { ExpenseModal } from '../components/ExpenseModal';
@@ -10,7 +14,7 @@ import { FinanceSummaryCards } from '../components/FinanceSummaryCards';
 import { IncomeModal } from '../components/IncomeModal';
 import { TransactionFilters } from '../components/TransactionFilters';
 import { TransactionList } from '../components/TransactionList';
-import { useFinance } from '../hooks/useFinance';
+import { useFinance, useFinanceExpenseAnalytics } from '../hooks/useFinance';
 import { useFinanceMutations } from '../hooks/useFinanceMutations';
 import type {
   CreateExpensePayload,
@@ -102,6 +106,38 @@ const QuickFilterBtn = styled.button<{ $active: boolean; $variant: 'income' | 'e
   }
 `;
 
+const TransactionsAnchor = styled.div`
+  scroll-margin-top: 16px;
+`;
+
+const FloatingScrollButton = styled.button`
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  width: 48px;
+  height: 48px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.primary};
+  color: ${({ theme }) => theme.colors.onPrimary};
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(17, 42, 34, 0.22);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+
+  &:hover {
+    background-color: ${({ theme }) => theme.colors.primaryHover};
+    transform: translateY(2px);
+  }
+
+  &:active {
+    transform: translateY(3px);
+  }
+`;
+
 export function FinancePage() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -109,6 +145,12 @@ export function FinancePage() {
   const [categoryId, setCategoryId] = useState('');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
+
+  const [analyticsMode, setAnalyticsMode] = useState<SpendingAnalyticsMode>('year');
+  const [analyticsYear, setAnalyticsYear] = useState(now.getFullYear());
+  const [analyticsMonth, setAnalyticsMonth] = useState(now.getMonth() + 1);
+
+  const transactionsRef = useRef<HTMLDivElement>(null);
 
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
   const [editingIncome, setEditingIncome] = useState<Income | null>(null);
@@ -124,6 +166,16 @@ export function FinancePage() {
     categoryId: categoryId || undefined,
     search,
   });
+
+  const expenseAnalyticsQuery = useFinanceExpenseAnalytics({
+    mode: analyticsMode,
+    year: analyticsYear,
+    ...(analyticsMode === 'month' ? { month: analyticsMonth } : {}),
+  });
+
+  const handleScrollToTransactions = () => {
+    transactionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const mutations = useFinanceMutations();
 
@@ -201,52 +253,76 @@ export function FinancePage() {
 
       <CashFlowChart data={summary?.last_6_months ?? []} />
 
-      <Card
-        title="Movimentações"
-        subtitle="Receitas e despesas filtradas por período"
-        actions={
-          <QuickFilterGroup role="group" aria-label="Filtro rápido por tipo">
-            <QuickFilterBtn
-              type="button"
-              $variant="income"
-              $active={typeFilter === 'income'}
-              onClick={() => setTypeFilter((prev) => (prev === 'income' ? 'all' : 'income'))}
-            >
-              Receitas
-            </QuickFilterBtn>
-            <QuickFilterBtn
-              type="button"
-              $variant="expense"
-              $active={typeFilter === 'expense'}
-              onClick={() => setTypeFilter((prev) => (prev === 'expense' ? 'all' : 'expense'))}
-            >
-              Despesas
-            </QuickFilterBtn>
-          </QuickFilterGroup>
-        }
-      >
-        <ListStack>
-          <TransactionFilters
-            year={year}
-            month={month}
-            categoryId={categoryId}
-            search={search}
-            categories={categories}
-            onYearChange={setYear}
-            onMonthChange={setMonth}
-            onCategoryChange={setCategoryId}
-            onSearchChange={setSearch}
-          />
+      <SpendingAnalyticsSection
+        data={expenseAnalyticsQuery.data}
+        isLoading={expenseAnalyticsQuery.isLoading}
+        mode={analyticsMode}
+        year={analyticsYear}
+        month={analyticsMonth}
+        onModeChange={setAnalyticsMode}
+        onYearChange={setAnalyticsYear}
+        onMonthChange={setAnalyticsMonth}
+        emptyMonthlyDescription="Não há despesas registradas no período selecionado."
+        emptyCategoryDescription="Nenhuma despesa encontrada para agrupar."
+      />
 
-          <TransactionList
-            items={filteredTransactions}
-            categories={categories}
-            isLoading={isLoading}
-            onEdit={handleEdit}
-            onDelete={setDeletingItem}
-          />
-        </ListStack>
-      </Card>
+      <TransactionsAnchor ref={transactionsRef}>
+        <Card
+          title="Movimentações"
+          subtitle="Receitas e despesas filtradas por período"
+          actions={
+            <QuickFilterGroup role="group" aria-label="Filtro rápido por tipo">
+              <QuickFilterBtn
+                type="button"
+                $variant="income"
+                $active={typeFilter === 'income'}
+                onClick={() => setTypeFilter((prev) => (prev === 'income' ? 'all' : 'income'))}
+              >
+                Receitas
+              </QuickFilterBtn>
+              <QuickFilterBtn
+                type="button"
+                $variant="expense"
+                $active={typeFilter === 'expense'}
+                onClick={() => setTypeFilter((prev) => (prev === 'expense' ? 'all' : 'expense'))}
+              >
+                Despesas
+              </QuickFilterBtn>
+            </QuickFilterGroup>
+          }
+        >
+          <ListStack>
+            <TransactionFilters
+              year={year}
+              month={month}
+              categoryId={categoryId}
+              search={search}
+              categories={categories}
+              onYearChange={setYear}
+              onMonthChange={setMonth}
+              onCategoryChange={setCategoryId}
+              onSearchChange={setSearch}
+            />
+
+            <TransactionList
+              items={filteredTransactions}
+              categories={categories}
+              isLoading={isLoading}
+              onEdit={handleEdit}
+              onDelete={setDeletingItem}
+            />
+          </ListStack>
+        </Card>
+      </TransactionsAnchor>
+
+      <FloatingScrollButton
+        type="button"
+        aria-label="Ir para movimentações"
+        title="Ir para movimentações"
+        onClick={handleScrollToTransactions}
+      >
+        <ArrowDown size={20} />
+      </FloatingScrollButton>
 
       <IncomeModal
         isOpen={incomeModalOpen}

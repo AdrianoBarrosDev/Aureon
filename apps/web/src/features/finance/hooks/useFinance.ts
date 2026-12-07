@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { SpendingAnalyticsFilter } from '../../../components/common/SpendingAnalyticsSection';
 import { financeApi } from '../services/finance-api';
 import type { UnifiedTransactionItem } from '../types';
 
@@ -10,6 +11,8 @@ export const financeQueryKeys = {
     ['finance', 'incomes', year, month, categoryId ?? ''] as const,
   expenses: (year: number, month: number, categoryId?: string) =>
     ['finance', 'expenses', year, month, categoryId ?? ''] as const,
+  expenseAnalytics: (filter: SpendingAnalyticsFilter) =>
+    ['finance', 'expense-analytics', filter.mode, filter.year, filter.month ?? null] as const,
   summary: (year: number, month: number) => ['finance', 'summary', year, month] as const,
 };
 
@@ -118,4 +121,11 @@ export function useFinance({ year, month, categoryId, search }: UseFinanceParams
       expensesQuery.isError ||
       summaryQuery.isError,
   };
+}
+
+export function useFinanceExpenseAnalytics(filter: SpendingAnalyticsFilter) {
+  return useQuery({
+    queryKey: financeQueryKeys.expenseAnalytics(filter),
+    queryFn: () => financeApi.getExpenseAnalytics(filter),
+  });
 }

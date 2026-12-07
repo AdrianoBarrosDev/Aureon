@@ -17,6 +17,7 @@ export function createFinanceRouter(controller = new FinanceController()): Route
 
   // Expenses
   router.get('/expenses', controller.listExpenses);
+  router.get('/expenses/analytics', controller.getExpenseAnalytics);
   router.post('/expenses', controller.createExpense);
   router.put('/expenses/:id', controller.updateExpense);
   router.delete('/expenses/:id', controller.deleteExpense);

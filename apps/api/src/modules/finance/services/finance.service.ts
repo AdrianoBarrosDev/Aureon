@@ -63,6 +63,41 @@ export interface FinanceSummaryResponse {
   monthly_card_expenses_cents: number;
 }
 
+export interface ExpenseAnalyticsFilter {
+  mode: 'month' | 'year';
+  year: number;
+  month?: number;
+}
+
+export interface ExpenseAnalyticsBreakdown {
+  category_id: string;
+  category_name: string;
+  category_color: string | null;
+  total_cents: number;
+}
+
+export interface ExpenseAnalyticsMonthlyPoint {
+  month: string;
+  total_cents: number;
+  by_category: ExpenseAnalyticsBreakdown[];
+}
+
+export interface ExpenseAnalyticsCategoryPoint {
+  category_id: string;
+  category_name: string;
+  category_color: string | null;
+  total_cents: number;
+  percentage: number;
+}
+
+export interface ExpenseAnalyticsResponse {
+  mode: 'month' | 'year';
+  year: number;
+  month?: number;
+  monthly_spending: ExpenseAnalyticsMonthlyPoint[];
+  category_spending: ExpenseAnalyticsCategoryPoint[];
+}
+
 const MONTH_ABBR_PT = [
   'Jan',
   'Fev',
@@ -660,6 +695,110 @@ export class FinanceService {
       open_invoices_total_cents: openInvoicesTotalCents,
       monthly_account_expenses_cents: monthlyAccountExpensesCents,
       monthly_card_expenses_cents: monthlyCardExpensesCents,
+    };
+  }
+
+  getExpenseAnalytics(filter: ExpenseAnalyticsFilter): ExpenseAnalyticsResponse {
+    const { mode, year } = filter;
+    const monthNum = mode === 'month' ? (filter.month ?? 1) : undefined;
+    const targetMonth = monthNum ? `${year}-${String(monthNum).padStart(2, '0')}` : null;
+
+    const whereClause = targetMonth
+      ? `strftime('%Y-%m', e.expense_date) = ?`
+      : `strftime('%Y-%m', e.expense_date) LIKE ?`;
+    const param = targetMonth ?? `${year}-%`;
+
+    const rows = this.db
+      .prepare(
+        `
+        SELECT
+          strftime('%Y-%m', e.expense_date) AS month,
+          COALESCE(e.category_id, 'uncategorized') AS category_id,
+          COALESCE(c.name, 'Sem categoria') AS category_name,
+          c.color AS category_color,
+          CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
+        FROM expenses e
+        LEFT JOIN financial_categories c ON c.id = e.category_id
+        WHERE ${whereClause}
+        GROUP BY
+          month,
+          COALESCE(e.category_id, 'uncategorized'),
+          COALESCE(c.name, 'Sem categoria'),
+          c.color
+        ORDER BY month ASC, total_cents DESC
+      `,
+      )
+      .all(param) as Array<{
+      month: string;
+      category_id: string;
+      category_name: string;
+      category_color: string | null;
+      total_cents: number;
+    }>;
+
+    const monthMap = new Map<string, ExpenseAnalyticsMonthlyPoint>();
+    if (mode === 'year') {
+      for (let m = 1; m <= 12; m += 1) {
+        const ym = `${year}-${String(m).padStart(2, '0')}`;
+        monthMap.set(ym, { month: ym, total_cents: 0, by_category: [] });
+      }
+    }
+
+    const categoryTotals = new Map<
+      string,
+      { category_id: string; category_name: string; category_color: string | null; total_cents: number }
+    >();
+
+    for (const row of rows) {
+      const amount = Number(row.total_cents);
+      let point = monthMap.get(row.month);
+      if (!point) {
+        point = { month: row.month, total_cents: 0, by_category: [] };
+        monthMap.set(row.month, point);
+      }
+
+      point.by_category.push({
+        category_id: row.category_id,
+        category_name: row.category_name,
+        category_color: row.category_color,
+        total_cents: amount,
+      });
+      point.total_cents += amount;
+
+      const existingCat = categoryTotals.get(row.category_id);
+      if (existingCat) {
+        existingCat.total_cents += amount;
+      } else {
+        categoryTotals.set(row.category_id, {
+          category_id: row.category_id,
+          category_name: row.category_name,
+          category_color: row.category_color,
+          total_cents: amount,
+        });
+      }
+    }
+
+    const monthly_spending = Array.from(monthMap.values()).sort((a, b) =>
+      a.month.localeCompare(b.month),
+    );
+
+    const sortedCategories = Array.from(categoryTotals.values()).sort(
+      (a, b) => b.total_cents - a.total_cents,
+    );
+    const totalAll = sortedCategories.reduce((acc, r) => acc + r.total_cents, 0);
+
+    return {
+      mode,
+      year,
+      ...(monthNum !== undefined ? { month: monthNum } : {}),
+      monthly_spending,
+      category_spending: sortedCategories.map((r) => ({
+        category_id: r.category_id,
+        category_name: r.category_name,
+        category_color: r.category_color,
+        total_cents: r.total_cents,
+        percentage: totalAll > 0 ? Math.round((r.total_cents / totalAll) * 1000) / 10 : 0,
+      })),
     };
   }
 }

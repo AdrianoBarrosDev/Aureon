@@ -1,5 +1,10 @@
 import { apiClient } from '../../../services/api-client';
 import type {
+  SpendingAnalyticsData,
+  SpendingAnalyticsFilter,
+  SpendingAnalyticsMode,
+} from '../../../components/common/SpendingAnalyticsSection';
+import type {
   CreateExpensePayload,
   CreateIncomePayload,
   DeleteRecurrenceScope,
@@ -65,4 +70,15 @@ export const financeApi = {
 
   getSummary: (year: number, month: number) =>
     apiClient.get<FinanceSummary>(`/api/v1/finance/summary${buildQuery({ year, month })}`),
+
+  getExpenseAnalytics: (filter: SpendingAnalyticsFilter) =>
+    apiClient.get<
+      SpendingAnalyticsData & { mode: SpendingAnalyticsMode; year: number; month?: number }
+    >(
+      `/api/v1/finance/expenses/analytics${buildQuery({
+        mode: filter.mode,
+        year: filter.year,
+        month: filter.mode === 'month' ? filter.month : undefined,
+      })}`,
+    ),
 };

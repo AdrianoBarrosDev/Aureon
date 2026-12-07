@@ -208,4 +208,31 @@ export class FinanceController {
       next(error);
     }
   };
+
+  getExpenseAnalytics = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const now = new Date();
+      const rawMode = typeof req.query.mode === 'string' ? req.query.mode : 'year';
+      const mode = rawMode === 'month' ? 'month' : 'year';
+
+      const parsedYear = Number(req.query.year);
+      const year =
+        Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100
+          ? parsedYear
+          : now.getFullYear();
+
+      const parsedMonth = Number(req.query.month);
+      const month =
+        mode === 'month'
+          ? Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12
+            ? parsedMonth
+            : now.getMonth() + 1
+          : undefined;
+
+      const analytics = this.service.getExpenseAnalytics({ mode, year, month });
+      sendSuccess(res, analytics);
+    } catch (error) {
+      next(error);
+    }
+  };
 }

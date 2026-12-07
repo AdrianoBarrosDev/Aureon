@@ -154,4 +154,62 @@ describe('Finance REST API (/api/v1/finance)', () => {
     expect(res.body.success).toBe(false);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('retorna analytics de despesas por mês ou por ano com cores das categorias', async () => {
+    const app = createApp();
+
+    await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_housing',
+      description: 'Aluguel',
+      amount_cents: 150000,
+      expense_date: '2026-12-05',
+      payment_status: 'paid',
+    });
+
+    await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_food',
+      description: 'Supermercado',
+      amount_cents: 45000,
+      expense_date: '2026-12-10',
+      payment_status: 'pending',
+    });
+
+    await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_education',
+      description: 'Curso',
+      amount_cents: 25000,
+      expense_date: '2026-04-12',
+      payment_status: 'paid',
+    });
+
+    const yearRes = await request(app).get('/api/v1/finance/expenses/analytics?mode=year&year=2026');
+    expect(yearRes.status).toBe(200);
+    expect(yearRes.body.data.mode).toBe('year');
+    expect(yearRes.body.data.year).toBe(2026);
+    expect(yearRes.body.data.monthly_spending).toHaveLength(12);
+
+    const decPoint = yearRes.body.data.monthly_spending.find(
+      (m: { month: string }) => m.month === '2026-12',
+    );
+    expect(decPoint.total_cents).toBe(195000);
+    expect(decPoint.by_category).toHaveLength(2);
+    expect(decPoint.by_category[0]).toMatchObject({
+      category_id: 'cat_exp_housing',
+      category_name: 'Moradia',
+      category_color: '#EF4444',
+      total_cents: 150000,
+    });
+
+    expect(yearRes.body.data.category_spending).toHaveLength(3);
+    expect(yearRes.body.data.category_spending[0].category_color).toBe('#EF4444');
+
+    const decRes = await request(app).get(
+      '/api/v1/finance/expenses/analytics?mode=month&year=2026&month=12',
+    );
+    expect(decRes.status).toBe(200);
+    expect(decRes.body.data.mode).toBe('month');
+    expect(decRes.body.data.month).toBe(12);
+    expect(decRes.body.data.monthly_spending).toHaveLength(1);
+    expect(decRes.body.data.category_spending).toHaveLength(2);
+  });
 });
