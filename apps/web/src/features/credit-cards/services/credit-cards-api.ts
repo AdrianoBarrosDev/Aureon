@@ -4,7 +4,7 @@ import type {
   CreditCard,
   CreditCardAlert,
   CreditCardAnalytics,
-  CreditCardAnalyticsRange,
+  CreditCardAnalyticsFilter,
   CreditCardInvoiceDetails,
   CreditCardListResponse,
   UpdateCreditCardPayload,
@@ -27,8 +27,16 @@ export const creditCardsApi = {
   getInvoice: (id: string, month: string) =>
     apiClient.get<CreditCardInvoiceDetails>(`/api/v1/credit-cards/${id}/invoices/${month}`),
 
-  getAnalytics: (id: string, range: CreditCardAnalyticsRange = '6m') =>
-    apiClient.get<CreditCardAnalytics>(`/api/v1/credit-cards/${id}/analytics?range=${range}`),
+  getAnalytics: (id: string, filter: CreditCardAnalyticsFilter) => {
+    const params = new URLSearchParams({
+      mode: filter.mode,
+      year: String(filter.year),
+    });
+    if (filter.mode === 'month' && filter.month !== undefined) {
+      params.set('month', String(filter.month));
+    }
+    return apiClient.get<CreditCardAnalytics>(`/api/v1/credit-cards/${id}/analytics?${params.toString()}`);
+  },
 
   payInvoice: (id: string, month: string, paidDate?: string) =>
     apiClient.post<CreditCardInvoiceDetails>(`/api/v1/credit-cards/${id}/invoices/${month}/pay`, {

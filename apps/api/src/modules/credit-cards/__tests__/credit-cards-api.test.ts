@@ -173,4 +173,88 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     const txAfterReopen = await request(app).get('/api/v1/finance/transactions');
     expect(txAfterReopen.body.data).toHaveLength(0);
   });
+
+  it('filtra analytics por mês individual ou por ano com breakdown e cores das categorias', async () => {
+    const app = createApp();
+
+    const cardRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'Nubank',
+      brand: 'mastercard',
+      last_four: '5544',
+      limit_cents: 800000,
+      closing_day: 25,
+      due_day: 5,
+    });
+    const cardId = cardRes.body.data.id;
+
+    // Despesa em Dezembro (Alimentação)
+    await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_food',
+      description: 'Supermercado',
+      amount_cents: 30000,
+      expense_date: '2026-12-05',
+      credit_card_id: cardId,
+    });
+
+    // Despesa em Dezembro (Transporte)
+    await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_transport',
+      description: 'Combustível',
+      amount_cents: 15000,
+      expense_date: '2026-12-10',
+      credit_card_id: cardId,
+    });
+
+    // Despesa em Março (Saúde)
+    await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_health',
+      description: 'Farmácia',
+      amount_cents: 10000,
+      expense_date: '2026-03-08',
+      credit_card_id: cardId,
+    });
+
+    // Filtro por ano 2026 deve retornar todos os 12 meses e breakdown por categoria com cor
+    const yearRes = await request(app).get(
+      `/api/v1/credit-cards/${cardId}/analytics?mode=year&year=2026`,
+    );
+    expect(yearRes.status).toBe(200);
+    expect(yearRes.body.data.mode).toBe('year');
+    expect(yearRes.body.data.year).toBe(2026);
+    expect(yearRes.body.data.monthly_spending).toHaveLength(12);
+
+    const decPoint = yearRes.body.data.monthly_spending.find(
+      (m: { month: string }) => m.month === '2026-12',
+    );
+    expect(decPoint.total_cents).toBe(45000);
+    expect(decPoint.by_category).toHaveLength(2);
+    expect(decPoint.by_category[0]).toMatchObject({
+      category_id: 'cat_exp_food',
+      category_name: 'Alimentação',
+      category_color: '#F59E0B',
+      total_cents: 30000,
+    });
+
+    expect(yearRes.body.data.category_spending).toHaveLength(3);
+    expect(yearRes.body.data.category_spending[0].category_color).toBe('#F59E0B');
+
+    // Filtro por mês individual (Dezembro/2026)
+    const decRes = await request(app).get(
+      `/api/v1/credit-cards/${cardId}/analytics?mode=month&year=2026&month=12`,
+    );
+    expect(decRes.status).toBe(200);
+    expect(decRes.body.data.mode).toBe('month');
+    expect(decRes.body.data.month).toBe(12);
+    expect(decRes.body.data.monthly_spending).toHaveLength(1);
+    expect(decRes.body.data.monthly_spending[0].month).toBe('2026-12');
+    expect(decRes.body.data.category_spending).toHaveLength(2);
+
+    // Filtro por mês sem gastos (Janeiro/2026)
+    const janRes = await request(app).get(
+      `/api/v1/credit-cards/${cardId}/analytics?mode=month&year=2026&month=1`,
+    );
+    expect(janRes.status).toBe(200);
+    expect(janRes.body.data.monthly_spending).toHaveLength(0);
+    expect(janRes.body.data.category_spending).toHaveLength(0);
+  });
 });

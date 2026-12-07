@@ -12,12 +12,14 @@ import type {
   CreditCard,
   CreditCardAlert,
   CreditCardAnalytics,
-  CreditCardAnalyticsRange,
+  CreditCardAnalyticsFilter,
   CreditCardInvoiceDetails,
   CreditCardListResponse,
   CreditCardWithSummary,
   InvoiceAlertStatus,
   InvoiceSummary,
+  MonthlyCategoryBreakdown,
+  MonthlySpendingPoint,
 } from '../types/index.js';
 
 const MONTH_ABBR_PT = [
@@ -375,64 +377,109 @@ export class CreditCardService {
     return this.getInvoiceDetails(cardId, competenceMonth);
   }
 
-  getAnalytics(cardId: string, range: CreditCardAnalyticsRange = '6m'): CreditCardAnalytics {
+  getAnalytics(cardId: string, filter: CreditCardAnalyticsFilter): CreditCardAnalytics {
     this.assertCardExists(cardId);
 
-    const now = new Date();
-    const currentMonth = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
-    let startMonth: string | null = null;
-    if (range === '1m') startMonth = currentMonth;
-    else if (range === '6m') startMonth = addMonthsToYearMonth(currentMonth, -5);
-    else if (range === '1y') startMonth = addMonthsToYearMonth(currentMonth, -11);
+    const { mode, year } = filter;
+    const monthNum = mode === 'month' ? (filter.month ?? 1) : undefined;
+    const targetMonth = monthNum ? `${year}-${pad2(monthNum)}` : null;
 
-    const whereClause = startMonth
-      ? `e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) >= ?`
-      : `e.credit_card_id = ?`;
-    const params = startMonth ? [cardId, startMonth] : [cardId];
+    const whereClause = targetMonth
+      ? `e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) = ?`
+      : `e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) LIKE ?`;
+    const params = targetMonth ? [cardId, targetMonth] : [cardId, `${year}-%`];
 
-    const monthlyRows = this.db
+    const monthlyCategoryRows = this.db
       .prepare(
         `
         SELECT
           COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) AS month,
-          CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
-        FROM expenses e
-        WHERE ${whereClause}
-        GROUP BY month
-        ORDER BY month ASC
-      `,
-      )
-      .all(...params) as Array<{ month: string; total_cents: number }>;
-
-    const categoryRows = this.db
-      .prepare(
-        `
-        SELECT
           COALESCE(e.category_id, 'uncategorized') AS category_id,
           COALESCE(c.name, 'Sem categoria') AS category_name,
+          c.color AS category_color,
           CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
         FROM expenses e
         LEFT JOIN financial_categories c ON c.id = e.category_id
         WHERE ${whereClause}
-        GROUP BY COALESCE(e.category_id, 'uncategorized'), COALESCE(c.name, 'Sem categoria')
-        ORDER BY total_cents DESC
+        GROUP BY
+          month,
+          COALESCE(e.category_id, 'uncategorized'),
+          COALESCE(c.name, 'Sem categoria'),
+          c.color
+        ORDER BY month ASC, total_cents DESC
       `,
       )
-      .all(...params) as Array<{ category_id: string; category_name: string; total_cents: number }>;
+      .all(...params) as Array<{
+      month: string;
+      category_id: string;
+      category_name: string;
+      category_color: string | null;
+      total_cents: number;
+    }>;
 
-    const totalAll = categoryRows.reduce((acc, r) => acc + Number(r.total_cents), 0);
+    const monthMap = new Map<string, MonthlySpendingPoint>();
+    if (mode === 'year') {
+      for (let m = 1; m <= 12; m += 1) {
+        const ym = `${year}-${pad2(m)}`;
+        monthMap.set(ym, { month: ym, total_cents: 0, by_category: [] });
+      }
+    }
+
+    const categoryTotals = new Map<
+      string,
+      { category_id: string; category_name: string; category_color: string | null; total_cents: number }
+    >();
+
+    for (const row of monthlyCategoryRows) {
+      const amount = Number(row.total_cents);
+      let point = monthMap.get(row.month);
+      if (!point) {
+        point = { month: row.month, total_cents: 0, by_category: [] };
+        monthMap.set(row.month, point);
+      }
+
+      const breakdown: MonthlyCategoryBreakdown = {
+        category_id: row.category_id,
+        category_name: row.category_name,
+        category_color: row.category_color,
+        total_cents: amount,
+      };
+      point.by_category.push(breakdown);
+      point.total_cents += amount;
+
+      const existingCat = categoryTotals.get(row.category_id);
+      if (existingCat) {
+        existingCat.total_cents += amount;
+      } else {
+        categoryTotals.set(row.category_id, {
+          category_id: row.category_id,
+          category_name: row.category_name,
+          category_color: row.category_color,
+          total_cents: amount,
+        });
+      }
+    }
+
+    const monthly_spending = Array.from(monthMap.values()).sort((a, b) =>
+      a.month.localeCompare(b.month),
+    );
+
+    const sortedCategories = Array.from(categoryTotals.values()).sort(
+      (a, b) => b.total_cents - a.total_cents,
+    );
+    const totalAll = sortedCategories.reduce((acc, r) => acc + r.total_cents, 0);
 
     return {
-      range,
-      monthly_spending: monthlyRows.map((r) => ({
-        month: r.month,
-        total_cents: Number(r.total_cents),
-      })),
-      category_spending: categoryRows.map((r) => ({
+      mode,
+      year,
+      ...(monthNum !== undefined ? { month: monthNum } : {}),
+      monthly_spending,
+      category_spending: sortedCategories.map((r) => ({
         category_id: r.category_id,
         category_name: r.category_name,
-        total_cents: Number(r.total_cents),
-        percentage: totalAll > 0 ? Math.round((Number(r.total_cents) / totalAll) * 1000) / 10 : 0,
+        category_color: r.category_color,
+        total_cents: r.total_cents,
+        percentage: totalAll > 0 ? Math.round((r.total_cents / totalAll) * 1000) / 10 : 0,
       })),
     };
   }

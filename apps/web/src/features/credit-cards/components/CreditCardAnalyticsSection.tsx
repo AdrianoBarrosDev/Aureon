@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import styled from 'styled-components';
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -16,7 +17,7 @@ import { Card } from '../../../components/common/Card';
 import { EmptyState } from '../../../components/common/EmptyState';
 import { LoadingState } from '../../../components/common/LoadingState';
 import { useCreditCardAnalytics } from '../hooks/useCreditCards';
-import type { CreditCardAnalyticsRange } from '../types';
+import type { CreditCardAnalyticsMode } from '../types';
 
 const AnalyticsGrid = styled.div`
   display: grid;
@@ -45,6 +46,13 @@ const CardTitle = styled.h3`
   color: ${({ theme }) => theme.colors.textPrimary};
 `;
 
+const FilterControls = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+`;
+
 const FilterGroup = styled.div`
   display: inline-flex;
   gap: 4px;
@@ -67,6 +75,22 @@ const FilterButton = styled.button<{ $active: boolean }>`
 
   &:hover {
     color: ${({ $active, theme }) => ($active ? theme.colors.onPrimary : theme.colors.textPrimary)};
+  }
+`;
+
+const FilterSelect = styled.select`
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: 8px;
+  color: ${({ theme }) => theme.colors.textPrimary};
+  padding: 5px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:focus {
+    outline: none;
+    border-color: ${({ theme }) => theme.colors.primary};
   }
 `;
 
@@ -109,23 +133,85 @@ const LegendRight = styled.div`
   white-space: nowrap;
 `;
 
-const CHART_COLORS = [
-  '#133C2E',
-  '#2E7D5B',
-  '#65A30D',
-  '#0EA5E9',
-  '#F59E0B',
+const TooltipBox = styled.div`
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  padding: 10px 12px;
+  font-size: 0.8125rem;
+  color: ${({ theme }) => theme.colors.textPrimary};
+  box-shadow: 0 4px 12px rgba(17, 42, 34, 0.08);
+`;
+
+const TooltipTitle = styled.div`
+  font-weight: 700;
+  margin-bottom: 6px;
+`;
+
+const TooltipRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 3px;
+`;
+
+const TooltipLabel = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
+const TooltipTotal = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid ${({ theme }) => theme.colors.border};
+  font-weight: 700;
+`;
+
+// Mesma paleta padrão das categorias da tela de finanças (002_finance_tables.sql)
+const FALLBACK_CATEGORY_COLORS = [
   '#EF4444',
-  '#8B5CF6',
+  '#F59E0B',
+  '#3B82F6',
   '#EC4899',
+  '#8B5CF6',
+  '#14B8A6',
+  '#10B981',
+  '#6B7280',
 ];
 
-const RANGE_OPTIONS: Array<{ value: CreditCardAnalyticsRange; label: string }> = [
-  { value: '1m', label: '1 mês' },
-  { value: '6m', label: '6 meses' },
-  { value: '1y', label: '1 ano' },
-  { value: 'all', label: 'Tudo' },
+const MONTHS = [
+  { value: 1, label: 'Janeiro' },
+  { value: 2, label: 'Fevereiro' },
+  { value: 3, label: 'Março' },
+  { value: 4, label: 'Abril' },
+  { value: 5, label: 'Maio' },
+  { value: 6, label: 'Junho' },
+  { value: 7, label: 'Julho' },
+  { value: 8, label: 'Agosto' },
+  { value: 9, label: 'Setembro' },
+  { value: 10, label: 'Outubro' },
+  { value: 11, label: 'Novembro' },
+  { value: 12, label: 'Dezembro' },
 ];
+
+const MODE_OPTIONS: Array<{ value: CreditCardAnalyticsMode; label: string }> = [
+  { value: 'month', label: 'Por Mês' },
+  { value: 'year', label: 'Por Ano' },
+];
+
+function resolveCategoryColor(color: string | null | undefined, index: number): string {
+  if (color && color.trim().length > 0) {
+    return color;
+  }
+  return FALLBACK_CATEGORY_COLORS[index % FALLBACK_CATEGORY_COLORS.length] ?? '#6B7280';
+}
 
 function formatCentsToBRL(cents: number): string {
   return (cents / 100).toLocaleString('pt-BR', {
@@ -142,53 +228,158 @@ function formatMonthLabel(month: string): string {
   return `${names[idx] ?? m}/${year.slice(2)}`;
 }
 
+interface MonthlyTooltipPayloadItem {
+  name?: string;
+  value?: number;
+  color?: string;
+}
+
+interface MonthlyCustomTooltipProps {
+  active?: boolean;
+  label?: string;
+  payload?: MonthlyTooltipPayloadItem[];
+}
+
+function MonthlyCustomTooltip({ active, payload, label }: MonthlyCustomTooltipProps) {
+  if (!active || !payload || payload.length === 0) {
+    return null;
+  }
+
+  const nonZeroEntries = payload.filter((entry) => Number(entry.value ?? 0) > 0);
+  if (nonZeroEntries.length === 0) {
+    return null;
+  }
+
+  const totalReais = nonZeroEntries.reduce((sum, entry) => sum + Number(entry.value ?? 0), 0);
+
+  return (
+    <TooltipBox>
+      <TooltipTitle>{label}</TooltipTitle>
+      {nonZeroEntries.map((entry) => (
+        <TooltipRow key={entry.name}>
+          <TooltipLabel>
+            <ColorDot $color={entry.color ?? '#6B7280'} />
+            <span>{entry.name}</span>
+          </TooltipLabel>
+          <strong>{formatCentsToBRL(Number(entry.value ?? 0) * 100)}</strong>
+        </TooltipRow>
+      ))}
+      <TooltipTotal>
+        <span>Total</span>
+        <span>{formatCentsToBRL(totalReais * 100)}</span>
+      </TooltipTotal>
+    </TooltipBox>
+  );
+}
+
 interface CreditCardAnalyticsSectionProps {
   cardId: string;
 }
 
 export function CreditCardAnalyticsSection({ cardId }: CreditCardAnalyticsSectionProps) {
-  const [range, setRange] = useState<CreditCardAnalyticsRange>('6m');
-  const { data, isLoading } = useCreditCardAnalytics(cardId, range);
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const [mode, setMode] = useState<CreditCardAnalyticsMode>('year');
+  const [year, setYear] = useState<number>(currentYear);
+  const [month, setMonth] = useState<number>(now.getMonth() + 1);
 
-  const monthlyData = (data?.monthly_spending ?? []).map((item) => ({
-    ...item,
-    label: formatMonthLabel(item.month),
-    value: item.total_cents / 100,
-  }));
+  const years = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => currentYear - 3 + i),
+    [currentYear],
+  );
 
-  const categoryData = (data?.category_spending ?? []).map((item) => ({
-    ...item,
-    value: item.total_cents / 100,
-  }));
+  const { data, isLoading } = useCreditCardAnalytics(cardId, {
+    mode,
+    year,
+    ...(mode === 'month' ? { month } : {}),
+  });
+
+  const categoryData = useMemo(
+    () =>
+      (data?.category_spending ?? []).map((item, idx) => ({
+        ...item,
+        color: resolveCategoryColor(item.category_color, idx),
+        value: item.total_cents / 100,
+      })),
+    [data?.category_spending],
+  );
+
+  const monthlyData = useMemo(
+    () =>
+      (data?.monthly_spending ?? []).map((item) => {
+        const row: Record<string, string | number> = {
+          label: formatMonthLabel(item.month),
+          total: item.total_cents / 100,
+        };
+        for (const cat of categoryData) {
+          row[cat.category_id] = 0;
+        }
+        for (const breakdown of item.by_category) {
+          row[breakdown.category_id] = breakdown.total_cents / 100;
+        }
+        return row;
+      }),
+    [data?.monthly_spending, categoryData],
+  );
+
+  const hasMonthlyData = monthlyData.some((item) => Number(item.total) > 0);
 
   return (
     <AnalyticsGrid>
       <Card>
         <CardHeader>
           <CardTitle>Gastos por Mês</CardTitle>
-          <FilterGroup>
-            {RANGE_OPTIONS.map((opt) => (
-              <FilterButton
-                key={opt.value}
-                type="button"
-                $active={range === opt.value}
-                onClick={() => setRange(opt.value)}
+          <FilterControls>
+            <FilterGroup>
+              {MODE_OPTIONS.map((opt) => (
+                <FilterButton
+                  key={opt.value}
+                  type="button"
+                  $active={mode === opt.value}
+                  onClick={() => setMode(opt.value)}
+                >
+                  {opt.label}
+                </FilterButton>
+              ))}
+            </FilterGroup>
+
+            {mode === 'month' && (
+              <FilterSelect
+                aria-label="Selecionar mês"
+                value={month}
+                onChange={(e) => setMonth(Number(e.target.value))}
               >
-                {opt.label}
-              </FilterButton>
-            ))}
-          </FilterGroup>
+                {MONTHS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </FilterSelect>
+            )}
+
+            <FilterSelect
+              aria-label="Selecionar ano"
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+            >
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </FilterSelect>
+          </FilterControls>
         </CardHeader>
 
         {isLoading ? (
           <LoadingState message="Carregando histórico..." />
-        ) : monthlyData.length === 0 ? (
+        ) : !hasMonthlyData ? (
           <EmptyState
             title="Sem gastos no período"
             description="Não há despesas registradas para este cartão no período selecionado."
           />
         ) : (
-          <div style={{ width: '100%', height: 260 }}>
+          <div style={{ width: '100%', height: 280 }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={monthlyData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.25)" />
@@ -198,9 +389,20 @@ export function CreditCardAnalyticsSection({ cardId }: CreditCardAnalyticsSectio
                   tickFormatter={(v: number) => `R$ ${v.toLocaleString('pt-BR')}`}
                 />
                 <Tooltip
-                  formatter={(value: unknown) => [formatCentsToBRL(Number(value) * 100), 'Gasto']}
+                  content={<MonthlyCustomTooltip />}
+                  cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }}
                 />
-                <Bar dataKey="value" fill="#133C2E" radius={[6, 6, 0, 0]} />
+                <Legend wrapperStyle={{ fontSize: '0.75rem', paddingTop: 8 }} />
+                {categoryData.map((cat) => (
+                  <Bar
+                    key={cat.category_id}
+                    dataKey={cat.category_id}
+                    name={cat.category_name}
+                    stackId="spending"
+                    fill={cat.color}
+                    maxBarSize={52}
+                  />
+                ))}
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -232,11 +434,8 @@ export function CreditCardAnalyticsSection({ cardId }: CreditCardAnalyticsSectio
                     outerRadius={78}
                     paddingAngle={2}
                   >
-                    {categoryData.map((entry, idx) => (
-                      <Cell
-                        key={entry.category_id}
-                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                      />
+                    {categoryData.map((entry) => (
+                      <Cell key={entry.category_id} fill={entry.color} />
                     ))}
                   </Pie>
                   <Tooltip
@@ -247,10 +446,10 @@ export function CreditCardAnalyticsSection({ cardId }: CreditCardAnalyticsSectio
             </div>
 
             <LegendList>
-              {categoryData.map((item, idx) => (
+              {categoryData.map((item) => (
                 <LegendItem key={item.category_id}>
                   <LegendLeft>
-                    <ColorDot $color={CHART_COLORS[idx % CHART_COLORS.length] ?? '#133C2E'} />
+                    <ColorDot $color={item.color} />
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.category_name}
                     </span>

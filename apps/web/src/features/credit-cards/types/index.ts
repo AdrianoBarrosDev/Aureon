@@ -77,22 +77,39 @@ export interface CreateCreditCardPayload {
 
 export type UpdateCreditCardPayload = Partial<CreateCreditCardPayload>;
 
-export type CreditCardAnalyticsRange = '1m' | '6m' | '1y' | 'all';
+export type CreditCardAnalyticsMode = 'month' | 'year';
+
+export interface CreditCardAnalyticsFilter {
+  mode: CreditCardAnalyticsMode;
+  year: number;
+  month?: number;
+}
+
+export interface MonthlyCategoryBreakdown {
+  category_id: string;
+  category_name: string;
+  category_color: string | null;
+  total_cents: number;
+}
 
 export interface MonthlySpendingPoint {
   month: string;
   total_cents: number;
+  by_category: MonthlyCategoryBreakdown[];
 }
 
 export interface CategorySpendingPoint {
   category_id: string;
   category_name: string;
+  category_color: string | null;
   total_cents: number;
   percentage: number;
 }
 
 export interface CreditCardAnalytics {
-  range: CreditCardAnalyticsRange;
+  mode: CreditCardAnalyticsMode;
+  year: number;
+  month?: number;
   monthly_spending: MonthlySpendingPoint[];
   category_spending: CategorySpendingPoint[];
 }
