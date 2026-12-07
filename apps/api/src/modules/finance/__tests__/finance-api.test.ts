@@ -55,6 +55,101 @@ describe('Finance REST API (/api/v1/finance)', () => {
     expect(delRes.status).toBe(409);
     expect(delRes.body.success).toBe(false);
     expect(delRes.body.error.code).toBe('CATEGORY_IN_USE');
+    expect(delRes.body.error.details.linkedCount).toBeGreaterThanOrEqual(1);
+    expect(delRes.body.error.details.fallbackCategoryId).toBe('cat_inc_other');
+  });
+
+  it('permite editar categoria e impede exclusão de Outras Despesas e Outras Receitas', async () => {
+    const app = createApp();
+
+    const renameRes = await request(app)
+      .put('/api/v1/finance/categories/cat_exp_other')
+      .send({ name: 'Diversos', color: '#94A3B8' });
+    expect(renameRes.status).toBe(200);
+    expect(renameRes.body.data.name).toBe('Diversos');
+    expect(renameRes.body.data.color).toBe('#94A3B8');
+
+    const delExpOther = await request(app).delete('/api/v1/finance/categories/cat_exp_other');
+    expect(delExpOther.status).toBe(400);
+    expect(delExpOther.body.error.code).toBe('DEFAULT_CATEGORY_PROTECTED');
+
+    const delIncOther = await request(app).delete('/api/v1/finance/categories/cat_inc_other');
+    expect(delIncOther.status).toBe(400);
+    expect(delIncOther.body.error.code).toBe('DEFAULT_CATEGORY_PROTECTED');
+  });
+
+  it('reatribui despesas e receitas para Outras Despesas/Receitas ao excluir com reassign=true', async () => {
+    const app = createApp();
+
+    const expCatRes = await request(app).post('/api/v1/finance/categories').send({
+      name: 'Assinaturas',
+      category_type: 'expense',
+      color: '#6366F1',
+    });
+    expect(expCatRes.status).toBe(201);
+    const expCatId = expCatRes.body.data.id as string;
+
+    const expRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: expCatId,
+      description: 'Streaming',
+      amount_cents: 4500,
+      expense_date: '2026-03-10',
+      payment_status: 'paid',
+    });
+    expect(expRes.status).toBe(201);
+    const expenseId = expRes.body.data.id as string;
+
+    const delConflict = await request(app).delete(`/api/v1/finance/categories/${expCatId}`);
+    expect(delConflict.status).toBe(409);
+    expect(delConflict.body.error.code).toBe('CATEGORY_IN_USE');
+    expect(delConflict.body.error.details.linkedCount).toBe(1);
+
+    const delReassign = await request(app).delete(
+      `/api/v1/finance/categories/${expCatId}?reassign=true`,
+    );
+    expect(delReassign.status).toBe(200);
+    expect(delReassign.body.data).toEqual({
+      deleted: true,
+      reassignedCount: 1,
+      fallbackCategoryId: 'cat_exp_other',
+    });
+
+    const expensesList = await request(app).get('/api/v1/finance/expenses');
+    expect(expensesList.status).toBe(200);
+    const movedExpense = expensesList.body.data.find((e: { id: string }) => e.id === expenseId);
+    expect(movedExpense.category_id).toBe('cat_exp_other');
+
+    const incCatRes = await request(app).post('/api/v1/finance/categories').send({
+      name: 'Cashback',
+      category_type: 'income',
+      color: '#10B981',
+    });
+    expect(incCatRes.status).toBe(201);
+    const incCatId = incCatRes.body.data.id as string;
+
+    const incRes = await request(app).post('/api/v1/finance/incomes').send({
+      category_id: incCatId,
+      description: 'Cashback Cartão',
+      amount_cents: 2500,
+      received_date: '2026-03-11',
+    });
+    expect(incRes.status).toBe(201);
+    const incomeId = incRes.body.data.id as string;
+
+    const delIncReassign = await request(app).delete(
+      `/api/v1/finance/categories/${incCatId}?reassign=true`,
+    );
+    expect(delIncReassign.status).toBe(200);
+    expect(delIncReassign.body.data).toEqual({
+      deleted: true,
+      reassignedCount: 1,
+      fallbackCategoryId: 'cat_inc_other',
+    });
+
+    const incomesList = await request(app).get('/api/v1/finance/incomes');
+    expect(incomesList.status).toBe(200);
+    const movedIncome = incomesList.body.data.find((i: { id: string }) => i.id === incomeId);
+    expect(movedIncome.category_id).toBe('cat_inc_other');
   });
 
   it('cria, atualiza e exclui rendimento mantendo atomicidade com cash_transactions', async () => {

@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { financeApi } from '../services/finance-api';
 import type {
+  CreateCategoryPayload,
   CreateExpensePayload,
   CreateIncomePayload,
   DeleteRecurrenceScope,
+  UpdateCategoryPayload,
   UpdateExpensePayload,
   UpdateIncomePayload,
 } from '../types';
@@ -60,6 +62,23 @@ export function useFinanceMutations() {
     onSuccess: invalidateFinance,
   });
 
+  const createCategory = useMutation({
+    mutationFn: (payload: CreateCategoryPayload) => financeApi.createCategory(payload),
+    onSuccess: invalidateFinance,
+  });
+
+  const updateCategory = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateCategoryPayload }) =>
+      financeApi.updateCategory(id, payload),
+    onSuccess: invalidateFinance,
+  });
+
+  const deleteCategory = useMutation({
+    mutationFn: ({ id, reassign = false }: { id: string; reassign?: boolean }) =>
+      financeApi.deleteCategory(id, reassign),
+    onSuccess: invalidateFinance,
+  });
+
   return {
     createIncome,
     updateIncome,
@@ -67,5 +86,8 @@ export function useFinanceMutations() {
     createExpense,
     updateExpense,
     deleteExpense,
+    createCategory,
+    updateCategory,
+    deleteCategory,
   };
 }

@@ -7,6 +7,7 @@ export function createFinanceRouter(controller = new FinanceController()): Route
   // Categories
   router.get('/categories', controller.listCategories);
   router.post('/categories', controller.createCategory);
+  router.put('/categories/:id', controller.updateCategory);
   router.delete('/categories/:id', controller.deleteCategory);
 
   // Incomes

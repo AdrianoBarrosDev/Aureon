@@ -7,6 +7,7 @@ import {
   createExpenseSchema,
   createIncomeSchema,
   financeFilterQuerySchema,
+  updateCategorySchema,
   updateExpenseSchema,
   updateIncomeSchema,
 } from '../schemas/finance.schema.js';
@@ -87,11 +88,23 @@ export class FinanceController {
     }
   };
 
+  updateCategory = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const id = requireParamId(req);
+      const payload = updateCategorySchema.parse(req.body);
+      const updated = this.service.updateCategory(id, payload);
+      sendSuccess(res, updated);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   deleteCategory = (req: Request, res: Response, next: NextFunction): void => {
     try {
       const id = requireParamId(req);
-      this.service.deleteCategory(id);
-      sendSuccess(res, { deleted: true });
+      const reassign = req.query.reassign === 'true';
+      const result = this.service.deleteCategory(id, { reassign });
+      sendSuccess(res, result);
     } catch (error) {
       next(error);
     }

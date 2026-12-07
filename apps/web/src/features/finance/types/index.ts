@@ -11,6 +11,23 @@ export interface FinancialCategory {
   created_at: string;
 }
 
+export interface CreateCategoryPayload {
+  name: string;
+  category_type: CategoryType;
+  color?: string | null;
+}
+
+export interface UpdateCategoryPayload {
+  name?: string;
+  color?: string | null;
+}
+
+export interface DeleteCategoryResult {
+  deleted: boolean;
+  reassignedCount?: number;
+  fallbackCategoryId?: string;
+}
+
 export interface Income {
   id: string;
   category_id: string;

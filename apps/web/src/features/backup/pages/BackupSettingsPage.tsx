@@ -1,6 +1,9 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Tags } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
+import { Button } from '../../../components/common/Button';
+import { Card } from '../../../components/common/Card';
 import { BackupList } from '../components/BackupList';
 import { CreateBackupCard } from '../components/CreateBackupCard';
 import { JsonExportImportCard } from '../components/JsonExportImportCard';
@@ -47,7 +50,21 @@ const Banner = styled.div<{ $variant: 'success' | 'error' }>`
       $variant === 'success' ? theme.colors.income : theme.colors.expense};
 `;
 
+const SettingsRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing.md};
+`;
+
+const SettingsHint = styled.p`
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
 export function BackupSettingsPage() {
+  const navigate = useNavigate();
   const {
     backupsQuery,
     createBackupMutation,
@@ -114,12 +131,27 @@ export function BackupSettingsPage() {
   return (
     <PageWrapper>
       <Header>
-        <Title>Backup, Portabilidade e Restauração</Title>
+        <Title>Ajustes</Title>
         <Subtitle>
-          Gerencie snapshots físicos do SQLite, exporte/importe dados em JSON e execute
-          restaurações seguras.
+          Configure categorias financeiras, gerencie snapshots físicos do SQLite e execute
+          importação/exportação em JSON.
         </Subtitle>
       </Header>
+
+      <Card
+        title="Categorias Financeiras"
+        subtitle="Adicione, renomeie ou exclua categorias de despesas (Finanças e Cartões) e receitas."
+      >
+        <SettingsRow>
+          <SettingsHint>
+            As alterações feitas aqui são refletidas automaticamente nas telas de Finanças e Cartões.
+          </SettingsHint>
+          <Button type="button" onClick={() => navigate('/settings/categories')}>
+            <Tags size={16} />
+            Editar Categorias
+          </Button>
+        </SettingsRow>
+      </Card>
 
       {feedback && (
         <Banner $variant={feedback.variant}>

@@ -5,14 +5,17 @@ import type {
   SpendingAnalyticsMode,
 } from '../../../components/common/SpendingAnalyticsSection';
 import type {
+  CreateCategoryPayload,
   CreateExpensePayload,
   CreateIncomePayload,
+  DeleteCategoryResult,
   DeleteRecurrenceScope,
   Expense,
   FinanceListFilters,
   FinanceSummary,
   FinancialCategory,
   Income,
+  UpdateCategoryPayload,
   UpdateExpensePayload,
   UpdateIncomePayload,
 } from '../types';
@@ -31,6 +34,17 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 export const financeApi = {
   getCategories: (type?: 'income' | 'expense') =>
     apiClient.get<FinancialCategory[]>(`/api/v1/finance/categories${buildQuery({ type })}`),
+
+  createCategory: (payload: CreateCategoryPayload) =>
+    apiClient.post<FinancialCategory>('/api/v1/finance/categories', payload),
+
+  updateCategory: (id: string, payload: UpdateCategoryPayload) =>
+    apiClient.put<FinancialCategory>(`/api/v1/finance/categories/${id}`, payload),
+
+  deleteCategory: (id: string, reassign = false) =>
+    apiClient.delete<DeleteCategoryResult>(
+      `/api/v1/finance/categories/${id}${reassign ? '?reassign=true' : ''}`,
+    ),
 
   getIncomes: (filters: FinanceListFilters = {}) =>
     apiClient.get<Income[]>(

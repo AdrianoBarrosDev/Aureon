@@ -22,6 +22,7 @@ import {
 import {
   CategoryRepository,
   type CreateCategoryDTO,
+  type UpdateCategoryDTO,
 } from '../repositories/category.repository.js';
 import {
   ExpenseRepository,
@@ -112,6 +113,17 @@ const MONTH_ABBR_PT = [
   'Nov',
   'Dez',
 ];
+
+const PROTECTED_FALLBACK_CATEGORY_IDS: Record<CategoryType, string> = {
+  expense: 'cat_exp_other',
+  income: 'cat_inc_other',
+};
+
+export interface DeleteCategoryResult {
+  deleted: true;
+  reassignedCount?: number;
+  fallbackCategoryId?: string;
+}
 
 export class FinanceService {
   private readonly categoryRepo: CategoryRepository;
@@ -253,6 +265,17 @@ export class FinanceService {
 
   // --- Categories ---
 
+  private countCategoryUsages(categoryId: string, categoryType: CategoryType): number {
+    const primaryTable = categoryType === 'expense' ? 'expenses' : 'income';
+    const primaryRow = this.db
+      .prepare(`SELECT COUNT(*) AS cnt FROM ${primaryTable} WHERE category_id = ?`)
+      .get(categoryId) as { cnt: number };
+    const recurringRow = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM recurring_rules WHERE category_id = ?')
+      .get(categoryId) as { cnt: number };
+    return (primaryRow?.cnt ?? 0) + (recurringRow?.cnt ?? 0);
+  }
+
   listCategories(type?: CategoryType): FinancialCategory[] {
     if (type) {
       return this.categoryRepo.findByType(type);
@@ -264,23 +287,86 @@ export class FinanceService {
     return this.categoryRepo.create(dto);
   }
 
-  deleteCategory(id: string): void {
+  updateCategory(id: string, dto: UpdateCategoryDTO): FinancialCategory {
     const existing = this.categoryRepo.findById(id);
     if (!existing) {
       throw AppError.notFound('Categoria financeira não encontrada', 'CATEGORY_NOT_FOUND');
     }
-    try {
-      this.categoryRepo.delete(id);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : '';
-      if (msg.includes('FOREIGN KEY constraint failed')) {
+
+    if (dto.category_type && dto.category_type !== existing.category_type) {
+      if (id === PROTECTED_FALLBACK_CATEGORY_IDS.expense || id === PROTECTED_FALLBACK_CATEGORY_IDS.income) {
+        throw AppError.badRequest(
+          'Não é possível alterar o tipo de uma categoria padrão do sistema',
+          'DEFAULT_CATEGORY_PROTECTED',
+        );
+      }
+      if (this.countCategoryUsages(id, existing.category_type) > 0) {
         throw AppError.conflict(
-          'Categoria possui lançamentos vinculados e não pode ser excluída',
+          'Não é possível alterar o tipo de uma categoria com lançamentos vinculados',
           'CATEGORY_IN_USE',
         );
       }
-      throw error;
     }
+
+    const updated = this.categoryRepo.update(id, dto);
+    if (!updated) {
+      throw AppError.notFound('Categoria financeira não encontrada', 'CATEGORY_NOT_FOUND');
+    }
+    return updated;
+  }
+
+  deleteCategory(id: string, options?: { reassign?: boolean }): DeleteCategoryResult {
+    const existing = this.categoryRepo.findById(id);
+    if (!existing) {
+      throw AppError.notFound('Categoria financeira não encontrada', 'CATEGORY_NOT_FOUND');
+    }
+
+    if (id === PROTECTED_FALLBACK_CATEGORY_IDS.expense || id === PROTECTED_FALLBACK_CATEGORY_IDS.income) {
+      throw AppError.badRequest(
+        'As categorias padrão "Outras Despesas" e "Outras Receitas" não podem ser excluídas, apenas renomeadas.',
+        'DEFAULT_CATEGORY_PROTECTED',
+      );
+    }
+
+    const fallbackId = PROTECTED_FALLBACK_CATEGORY_IDS[existing.category_type];
+    const fallbackCategory = this.categoryRepo.findById(fallbackId);
+    const linkedCount = this.countCategoryUsages(id, existing.category_type);
+
+    if (linkedCount > 0 && !options?.reassign) {
+      const defaultName = existing.category_type === 'expense' ? 'Outras Despesas' : 'Outras Receitas';
+      throw AppError.conflict(
+        'Categoria possui lançamentos vinculados',
+        'CATEGORY_IN_USE',
+        {
+          linkedCount,
+          fallbackCategoryId: fallbackId,
+          fallbackCategoryName: fallbackCategory?.name ?? defaultName,
+        },
+      );
+    }
+
+    runTransaction(() => {
+      if (linkedCount > 0) {
+        const primaryTable = existing.category_type === 'expense' ? 'expenses' : 'income';
+        this.db
+          .prepare(`UPDATE ${primaryTable} SET category_id = ?, updated_at = datetime('now') WHERE category_id = ?`)
+          .run(fallbackId, id);
+        this.db
+          .prepare("UPDATE recurring_rules SET category_id = ?, updated_at = datetime('now') WHERE category_id = ?")
+          .run(fallbackId, id);
+      }
+      this.categoryRepo.delete(id);
+    }, this.db);
+
+    if (linkedCount > 0) {
+      return {
+        deleted: true,
+        reassignedCount: linkedCount,
+        fallbackCategoryId: fallbackId,
+      };
+    }
+
+    return { deleted: true };
   }
 
   // --- Incomes ---
