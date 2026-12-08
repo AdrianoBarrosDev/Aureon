@@ -80,7 +80,7 @@ export class InvoiceRepository {
   listExpensesForInvoice(creditCardId: string, competenceMonth: string): Expense[] {
     const stmt = this.db.prepare(`
       SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status,
-             recurrence, notes, credit_card_id, invoice_month, installment_group_id,
+             recurrence, recurrence_rule_id, occurrence_month, notes, credit_card_id, invoice_month, installment_group_id,
              installment_number, installment_total, created_at, updated_at
       FROM expenses
       WHERE credit_card_id = ? AND invoice_month = ?

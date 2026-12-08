@@ -37,6 +37,7 @@ import {
   type UpdateIncomeDTO,
 } from '../repositories/income.repository.js';
 import { RecurringRuleRepository } from '../repositories/recurring-rule.repository.js';
+import { RecurrenceMaterializer } from './recurrence-materializer.js';
 import type {
   CashTransaction,
   CategoryType,
@@ -133,6 +134,7 @@ export class FinanceService {
   private readonly creditCardRepo: CreditCardRepository;
   private readonly invoiceRepo: InvoiceRepository;
   private readonly recurringRuleRepo: RecurringRuleRepository;
+  private readonly recurrenceMaterializer: RecurrenceMaterializer;
 
   constructor(private readonly db: DatabaseSync = getDatabase()) {
     this.categoryRepo = new CategoryRepository(db);
@@ -142,111 +144,40 @@ export class FinanceService {
     this.creditCardRepo = new CreditCardRepository(db);
     this.invoiceRepo = new InvoiceRepository(db);
     this.recurringRuleRepo = new RecurringRuleRepository(db);
+    this.recurrenceMaterializer = new RecurrenceMaterializer(db);
   }
 
   /**
    * Materializa sob demanda (lazy) apenas as ocorrências do mês solicitado
    * para regras de recorrência ativas, evitando linhas infinitas no banco.
    */
-  ensureRecurrencesForMonth(year: number, month: number): void {
-    const monthPadded = String(month).padStart(2, '0');
-    const occurrenceMonth = `${year}-${monthPadded}`;
-    const startOfMonth = `${occurrenceMonth}-01`;
-    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    const endOfMonth = `${occurrenceMonth}-${String(lastDay).padStart(2, '0')}`;
-
-    const activeRules = this.recurringRuleRepo.findActiveUpToDate(endOfMonth, startOfMonth);
-    if (activeRules.length === 0) return;
-
-    const excludedRuleIds = this.recurringRuleRepo.findExcludedRuleIdsForMonth(occurrenceMonth);
-    const existingIncomeRuleIds = this.incomeRepo.findExistingRuleIdsForMonth(occurrenceMonth);
-    const existingExpenseRuleIds = this.expenseRepo.findExistingRuleIdsForMonth(occurrenceMonth);
-
-    runTransaction(() => {
-      for (const rule of activeRules) {
-        if (excludedRuleIds.has(rule.id)) continue;
-
-        const ruleStartMonth = rule.start_date.slice(0, 7);
-        if (occurrenceMonth < ruleStartMonth) continue;
-
-        if (rule.frequency === 'yearly') {
-          const ruleMonth = Number(rule.start_date.slice(5, 7));
-          if (ruleMonth !== month) continue;
-        }
-
-        const occurrenceDate = clampDayInMonth(year, month, rule.day_of_month);
-        if (occurrenceDate < rule.start_date) continue;
-        if (rule.end_date && occurrenceDate > rule.end_date) continue;
-
-        if (rule.kind === 'income') {
-          if (existingIncomeRuleIds.has(rule.id)) continue;
-          const created = this.incomeRepo.create({
-            category_id: rule.category_id,
-            description: rule.description,
-            amount_cents: rule.amount_cents,
-            received_date: occurrenceDate,
-            recurrence: rule.frequency,
-            recurrence_rule_id: rule.id,
-            occurrence_month: occurrenceMonth,
-            notes: rule.notes,
-          });
-          this.cashTransactionRepo.create({
-            transaction_type: 'inflow',
-            amount_cents: created.amount_cents,
-            transaction_date: created.received_date,
-            description: created.description,
-            reference_type: 'income',
-            reference_id: created.id,
-          });
-        } else {
-          if (existingExpenseRuleIds.has(rule.id)) continue;
-          const created = this.expenseRepo.create({
-            category_id: rule.category_id,
-            description: rule.description,
-            amount_cents: rule.amount_cents,
-            expense_date: occurrenceDate,
-            payment_status: 'paid',
-            recurrence: rule.frequency,
-            recurrence_rule_id: rule.id,
-            occurrence_month: occurrenceMonth,
-            notes: rule.notes,
-          });
-          this.cashTransactionRepo.create({
-            transaction_type: 'outflow',
-            amount_cents: created.amount_cents,
-            transaction_date: created.expense_date,
-            description: created.description,
-            reference_type: 'expense',
-            reference_id: created.id,
-          });
-        }
-      }
-    }, this.db);
+  ensureRecurrencesForMonth(year: number, month: number, referenceDate?: string): void {
+    this.recurrenceMaterializer.ensureForMonth(year, month, referenceDate);
   }
 
-  private ensureRecurrencesForRange(startDate?: string, endDate?: string): void {
-    if (!startDate && !endDate) {
-      const now = new Date();
-      this.ensureRecurrencesForMonth(now.getUTCFullYear(), now.getUTCMonth() + 1);
+  private ensureRecurrencesForRange(
+    startDate?: string,
+    endDate?: string,
+    referenceDate?: string,
+  ): void {
+    this.recurrenceMaterializer.ensureForRange(startDate, endDate, referenceDate);
+  }
+
+  private truncateRecurringRuleFromMonth(ruleId: string, targetMonth: string): void {
+    const prevMonth = addMonthsToYearMonth(targetMonth, -1);
+    const [py, pm] = prevMonth.split('-').map(Number);
+    const newEndDate = clampDayInMonth(py!, pm!, 31);
+    const rule = this.recurringRuleRepo.findById(ruleId);
+    if (!rule) return;
+
+    if (newEndDate < rule.start_date) {
+      this.recurringRuleRepo.deleteById(rule.id);
       return;
     }
-    const start = startDate ?? endDate!;
-    const end = endDate ?? startDate!;
-    let curYear = Number(start.slice(0, 4));
-    let curMonth = Number(start.slice(5, 7));
-    const endYear = Number(end.slice(0, 4));
-    const endMonth = Number(end.slice(5, 7));
 
-    let guard = 0;
-    while ((curYear < endYear || (curYear === endYear && curMonth <= endMonth)) && guard < 24) {
-      this.ensureRecurrencesForMonth(curYear, curMonth);
-      curMonth += 1;
-      if (curMonth > 12) {
-        curMonth = 1;
-        curYear += 1;
-      }
-      guard += 1;
-    }
+    const effectiveEndDate =
+      rule.end_date && rule.end_date < newEndDate ? rule.end_date : newEndDate;
+    this.recurringRuleRepo.update(rule.id, { end_date: effectiveEndDate });
   }
 
   private assertCategoryExists(categoryId: string, expectedType?: CategoryType): FinancialCategory {
@@ -408,14 +339,18 @@ export class FinanceService {
         recurrence_rule_id: recurrenceRuleId,
         occurrence_month: occurrenceMonth,
       });
-      this.cashTransactionRepo.create({
-        transaction_type: 'inflow',
-        amount_cents: income.amount_cents,
-        transaction_date: income.received_date,
-        description: income.description,
-        reference_type: 'income',
-        reference_id: income.id,
-      });
+      const today = new Date().toISOString().slice(0, 10);
+      const isFutureRecurring = recurrence !== 'none' && income.received_date > today;
+      if (!isFutureRecurring) {
+        this.cashTransactionRepo.create({
+          transaction_type: 'inflow',
+          amount_cents: income.amount_cents,
+          transaction_date: income.received_date,
+          description: income.description,
+          reference_type: 'income',
+          reference_id: income.id,
+        });
+      }
       return income;
     }, this.db);
   }
@@ -437,14 +372,18 @@ export class FinanceService {
       }
 
       this.cashTransactionRepo.deleteByReference('income', id);
-      this.cashTransactionRepo.create({
-        transaction_type: 'inflow',
-        amount_cents: updated.amount_cents,
-        transaction_date: updated.received_date,
-        description: updated.description,
-        reference_type: 'income',
-        reference_id: updated.id,
-      });
+      const today = new Date().toISOString().slice(0, 10);
+      const isFutureRecurring = updated.recurrence !== 'none' && updated.received_date > today;
+      if (!isFutureRecurring) {
+        this.cashTransactionRepo.create({
+          transaction_type: 'inflow',
+          amount_cents: updated.amount_cents,
+          transaction_date: updated.received_date,
+          description: updated.description,
+          reference_type: 'income',
+          reference_id: updated.id,
+        });
+      }
 
       return updated;
     }, this.db);
@@ -464,6 +403,22 @@ export class FinanceService {
         }
         this.incomeRepo.deleteByRuleId(existing.recurrence_rule_id);
         this.recurringRuleRepo.deleteById(existing.recurrence_rule_id);
+        return;
+      }
+
+      if (scope === 'future' && existing.recurrence_rule_id) {
+        const targetMonth = existing.occurrence_month ?? existing.received_date.slice(0, 7);
+        const occurrences = this.incomeRepo.findByRuleId(existing.recurrence_rule_id);
+        for (const occ of occurrences) {
+          if (
+            occ.id === existing.id ||
+            (occ.occurrence_month !== null && occ.occurrence_month >= targetMonth)
+          ) {
+            this.cashTransactionRepo.deleteByReference('income', occ.id);
+            this.incomeRepo.delete(occ.id);
+          }
+        }
+        this.truncateRecurringRuleFromMonth(existing.recurrence_rule_id, targetMonth);
         return;
       }
 
@@ -511,12 +466,41 @@ export class FinanceService {
       const installments = isVrCard ? 1 : Math.max(1, dto.installments ?? 1);
 
       return runTransaction(() => {
+        const recurrence = dto.recurrence ?? 'none';
+
+        const createRuleIfRecurring = (): { recurrence_rule_id: string | null; occurrence_month: string | null } => {
+          if (recurrence !== 'monthly' && recurrence !== 'yearly') {
+            return { recurrence_rule_id: null, occurrence_month: null };
+          }
+          const dayOfMonth = Number(dto.expense_date.slice(8, 10)) || 1;
+          const rule = this.recurringRuleRepo.create({
+            kind: 'expense',
+            description: dto.description,
+            amount_cents: dto.amount_cents,
+            category_id: dto.category_id,
+            notes: dto.notes ?? null,
+            frequency: recurrence,
+            day_of_month: dayOfMonth,
+            start_date: dto.expense_date,
+            credit_card_id: card.id,
+          });
+          return {
+            recurrence_rule_id: rule.id,
+            occurrence_month: dto.expense_date.slice(0, 7),
+          };
+        };
+
         if (isVrCard) {
+          const { recurrence_rule_id, occurrence_month } = createRuleIfRecurring();
+          const today = new Date().toISOString().slice(0, 10);
+          const isFutureRecurring = recurrence !== 'none' && dto.expense_date > today;
           return this.expenseRepo.create({
             ...dto,
-            payment_status: 'paid',
+            payment_status: isFutureRecurring ? 'pending' : 'paid',
             invoice_month: baseInvoiceMonth,
             due_date: null,
+            recurrence_rule_id,
+            occurrence_month,
             installment_group_id: null,
             installment_number: null,
             installment_total: null,
@@ -524,12 +508,15 @@ export class FinanceService {
         }
 
         if (installments === 1) {
+          const { recurrence_rule_id, occurrence_month } = createRuleIfRecurring();
           const { due_date } = computeInvoiceDates(baseInvoiceMonth, card.closing_day ?? 25, card.due_day ?? 5);
           return this.expenseRepo.create({
             ...dto,
             payment_status: 'pending',
             invoice_month: baseInvoiceMonth,
             due_date,
+            recurrence_rule_id,
+            occurrence_month,
             installment_group_id: null,
             installment_number: null,
             installment_total: null,
@@ -599,8 +586,14 @@ export class FinanceService {
         occurrenceMonth = dto.expense_date.slice(0, 7);
       }
 
+      const today = new Date().toISOString().slice(0, 10);
+      const requestedStatus = dto.payment_status ?? 'paid';
+      const isFutureRecurring = recurrence !== 'none' && dto.expense_date > today;
+      const effectiveStatus = isFutureRecurring ? 'pending' : requestedStatus;
+
       const expense = this.expenseRepo.create({
         ...dto,
+        payment_status: effectiveStatus,
         recurrence_rule_id: recurrenceRuleId,
         occurrence_month: occurrenceMonth,
       });
@@ -668,6 +661,22 @@ export class FinanceService {
         return;
       }
 
+      if (scope === 'future' && existing.recurrence_rule_id) {
+        const targetMonth = existing.occurrence_month ?? existing.expense_date.slice(0, 7);
+        const occurrences = this.expenseRepo.findByRuleId(existing.recurrence_rule_id);
+        for (const occ of occurrences) {
+          if (
+            occ.id === existing.id ||
+            (occ.occurrence_month !== null && occ.occurrence_month >= targetMonth)
+          ) {
+            this.cashTransactionRepo.deleteByReference('expense', occ.id);
+            this.expenseRepo.delete(occ.id);
+          }
+        }
+        this.truncateRecurringRuleFromMonth(existing.recurrence_rule_id, targetMonth);
+        return;
+      }
+
       if (existing.recurrence_rule_id && existing.occurrence_month) {
         this.recurringRuleRepo.addExclusion(existing.recurrence_rule_id, existing.occurrence_month);
       }
@@ -679,6 +688,7 @@ export class FinanceService {
   // --- Cash Transactions ---
 
   listTransactions(filters: CashTransactionFilterOptions = {}): CashTransaction[] {
+    this.ensureRecurrencesForRange(filters.startDate, filters.endDate);
     if (!filters.startDate && !filters.endDate && !filters.transactionType) {
       return this.cashTransactionRepo.findAll();
     }
@@ -700,7 +710,7 @@ export class FinanceService {
     const targetYear = year ?? now.getUTCFullYear();
     const targetMonth = month ?? now.getUTCMonth() + 1;
 
-    this.ensureRecurrencesForMonth(targetYear, targetMonth);
+    this.ensureRecurrencesForMonth(targetYear, targetMonth, referenceDate);
 
     const allIncomes = this.incomeRepo.findAll();
     const allExpenses = this.expenseRepo.findAll();

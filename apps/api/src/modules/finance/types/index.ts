@@ -21,7 +21,7 @@ export interface FinancialCategory {
   created_at: string;
 }
 
-export type DeleteRecurrenceScope = 'single' | 'all';
+export type DeleteRecurrenceScope = 'single' | 'future' | 'all';
 
 export interface RecurringRule {
   id: string;
@@ -35,6 +35,7 @@ export interface RecurringRule {
   start_date: string;
   end_date: string | null;
   is_active: number;
+  credit_card_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -48,6 +49,7 @@ export interface Income {
   recurrence: RecurrenceType;
   recurrence_rule_id: string | null;
   occurrence_month: string | null;
+  credit_card_id: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

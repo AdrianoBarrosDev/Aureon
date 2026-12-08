@@ -21,7 +21,7 @@ const Backdrop = styled.div`
 
 const Drawer = styled.aside`
   width: 100%;
-  max-width: 620px;
+  max-width: 820px;
   height: 100%;
   background-color: ${({ theme }) => theme.colors.surface};
   border-left: 1px solid ${({ theme }) => theme.colors.border};

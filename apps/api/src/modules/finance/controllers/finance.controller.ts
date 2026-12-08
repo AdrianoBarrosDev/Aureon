@@ -63,6 +63,13 @@ function requireParamId(req: Request): string {
   return id;
 }
 
+function parseDeleteScope(rawScope: unknown): 'single' | 'future' | 'all' {
+  if (rawScope === 'all' || rawScope === 'future') {
+    return rawScope;
+  }
+  return 'single';
+}
+
 export class FinanceController {
   constructor(private readonly service: FinanceService = new FinanceService()) {}
 
@@ -146,7 +153,7 @@ export class FinanceController {
   deleteIncome = (req: Request, res: Response, next: NextFunction): void => {
     try {
       const id = requireParamId(req);
-      const scope = req.query.scope === 'all' ? 'all' : 'single';
+      const scope = parseDeleteScope(req.query.scope);
       this.service.deleteIncome(id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {
@@ -190,7 +197,7 @@ export class FinanceController {
   deleteExpense = (req: Request, res: Response, next: NextFunction): void => {
     try {
       const id = requireParamId(req);
-      const scope = req.query.scope === 'all' ? 'all' : 'single';
+      const scope = parseDeleteScope(req.query.scope);
       this.service.deleteExpense(id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {

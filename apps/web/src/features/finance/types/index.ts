@@ -1,7 +1,7 @@
 export type CategoryType = 'income' | 'expense';
 export type RecurrenceType = 'none' | 'monthly' | 'yearly';
 export type PaymentStatus = 'pending' | 'paid';
-export type DeleteRecurrenceScope = 'single' | 'all';
+export type DeleteRecurrenceScope = 'single' | 'future' | 'all';
 
 export interface FinancialCategory {
   id: string;

@@ -257,4 +257,175 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     expect(janRes.body.data.monthly_spending).toHaveLength(0);
     expect(janRes.body.data.category_spending).toHaveLength(0);
   });
+
+  it('materializa recorrência mensal e anual no cartão sob demanda (lazy) e suporta exclusão single/all', async () => {
+    const app = createApp();
+
+    const cardRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'Nubank Recorrente',
+      brand: 'mastercard',
+      last_four: '7788',
+      limit_cents: 500000,
+      closing_day: 10,
+      due_day: 20,
+    });
+    const cardId = cardRes.body.data.id as string;
+
+    // Assinatura mensal criada em 2026-06-15 (dia 15 >= closing_day 10 -> 1ª fatura 2026-07)
+    const monthlyRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_leisure',
+      description: 'Streaming',
+      amount_cents: 5990,
+      expense_date: '2026-06-15',
+      recurrence: 'monthly',
+      credit_card_id: cardId,
+    });
+    expect(monthlyRes.status).toBe(201);
+    expect(monthlyRes.body.data.invoice_month).toBe('2026-07');
+    expect(monthlyRes.body.data.recurrence_rule_id).toBeTruthy();
+
+    // Assinatura anual criada em 2026-06-05 (dia 5 < closing_day 10 -> fatura 2026-06 e 2027-06)
+    const yearlyRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_other',
+      description: 'Domínio Anual',
+      amount_cents: 12000,
+      expense_date: '2026-06-05',
+      recurrence: 'yearly',
+      credit_card_id: cardId,
+    });
+    expect(yearlyRes.status).toBe(201);
+    expect(yearlyRes.body.data.invoice_month).toBe('2026-06');
+
+    // Consultar fatura de 2026-08 materializa a ocorrência de 2026-07-15 (que cai na fatura 2026-08)
+    const augInvoice = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-08`);
+    expect(augInvoice.status).toBe(200);
+    expect(augInvoice.body.data.invoice.total_cents).toBe(5990);
+    expect(augInvoice.body.data.expenses).toHaveLength(1);
+    expect(augInvoice.body.data.expenses[0].description).toBe('Streaming');
+    expect(augInvoice.body.data.expenses[0].expense_date).toBe('2026-07-15');
+    expect(augInvoice.body.data.expenses[0].recurrence_rule_id).toBe(
+      monthlyRes.body.data.recurrence_rule_id,
+    );
+
+    // Anual NÃO aparece em 2026-08, mas aparece em 2027-06
+    const jun2027Invoice = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2027-06`);
+    expect(jun2027Invoice.status).toBe(200);
+    const yearlyIn2027 = jun2027Invoice.body.data.expenses.find(
+      (e: { description: string }) => e.description === 'Domínio Anual',
+    );
+    expect(yearlyIn2027).toBeTruthy();
+    expect(yearlyIn2027.expense_date).toBe('2027-06-05');
+
+    // Nenhuma saída em cash_transactions antes do pagamento da fatura
+    const txBeforePay = await request(app).get('/api/v1/finance/transactions');
+    expect(txBeforePay.body.data).toHaveLength(0);
+
+    // Excluir apenas a ocorrência de agosto (scope=single) -> não deve ser recriada ao reconsultar
+    const augExpenseId = augInvoice.body.data.expenses[0].id as string;
+    const delSingleRes = await request(app).delete(
+      `/api/v1/finance/expenses/${augExpenseId}?scope=single`,
+    );
+    expect(delSingleRes.status).toBe(200);
+
+    const augAfterSingleDel = await request(app).get(
+      `/api/v1/credit-cards/${cardId}/invoices/2026-08`,
+    );
+    expect(augAfterSingleDel.body.data.expenses).toHaveLength(0);
+
+    // Fatura de setembro (2026-09) continua materializando normalmente
+    const sepInvoice = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-09`);
+    expect(sepInvoice.body.data.expenses).toHaveLength(1);
+
+    // Excluir toda a recorrência (scope=all) -> remove regra e todas as ocorrências
+    const sepExpenseId = sepInvoice.body.data.expenses[0].id as string;
+    const delAllRes = await request(app).delete(
+      `/api/v1/finance/expenses/${sepExpenseId}?scope=all`,
+    );
+    expect(delAllRes.status).toBe(200);
+
+    const octInvoice = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-10`);
+    expect(octInvoice.body.data.expenses).toHaveLength(0);
+    const julInvoice = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-07`);
+    expect(julInvoice.body.data.expenses).toHaveLength(0);
+  });
+
+  it('permite excluir esta e as próximas recorrências no cartão (scope=future) mantendo faturas anteriores', async () => {
+    const app = createApp();
+
+    const cardRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'Visa Recorrente Future',
+      brand: 'visa',
+      last_four: '3344',
+      limit_cents: 500000,
+      closing_day: 25,
+      due_day: 5,
+    });
+    const cardId = cardRes.body.data.id as string;
+
+    // Assinatura iniciando em 2026-04-10 (fecha dia 25 -> fatura 2026-04)
+    await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_leisure',
+      description: 'Cloud Storage',
+      amount_cents: 3000,
+      expense_date: '2026-04-10',
+      recurrence: 'monthly',
+      credit_card_id: cardId,
+    });
+
+    // Materializa maio, junho e julho
+    const mayInv = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-05`);
+    const junInv = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-06`);
+    const julInv = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-07`);
+    expect(mayInv.body.data.expenses).toHaveLength(1);
+    expect(junInv.body.data.expenses).toHaveLength(1);
+    expect(julInv.body.data.expenses).toHaveLength(1);
+
+    // Excluir junho e próximas (scope=future)
+    const junExpenseId = junInv.body.data.expenses[0].id as string;
+    const delRes = await request(app).delete(
+      `/api/v1/finance/expenses/${junExpenseId}?scope=future`,
+    );
+    expect(delRes.status).toBe(200);
+
+    // Abril e Maio continuam intactos; Junho, Julho e Agosto permanecem vazios
+    const aprAfter = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-04`);
+    const mayAfter = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-05`);
+    const junAfter = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-06`);
+    const julAfter = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-07`);
+    const augAfter = await request(app).get(`/api/v1/credit-cards/${cardId}/invoices/2026-08`);
+
+    expect(aprAfter.body.data.expenses).toHaveLength(1);
+    expect(mayAfter.body.data.expenses).toHaveLength(1);
+    expect(junAfter.body.data.expenses).toHaveLength(0);
+    expect(julAfter.body.data.expenses).toHaveLength(0);
+    expect(augAfter.body.data.expenses).toHaveLength(0);
+  });
+
+  it('materializa recarga mensal do cartão VR via recurring_rules (lazy)', async () => {
+    const app = createApp();
+
+    const vrRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'Alelo Refeição',
+      brand: 'vr',
+      last_four: '9900',
+      limit_cents: 120000,
+      recharge_day: 5,
+    });
+    expect(vrRes.status).toBe(201);
+
+    // Consultar rendimentos de um mês futuro deve materializar a recarga VR daquele mês
+    const futureMonth = '2027-03';
+    const incomesRes = await request(app).get(
+      `/api/v1/finance/incomes?startDate=${futureMonth}-01&endDate=${futureMonth}-31`,
+    );
+    expect(incomesRes.status).toBe(200);
+    const vrIncome = incomesRes.body.data.find(
+      (i: { description: string }) => i.description === 'Recarga VR - Alelo Refeição',
+    );
+    expect(vrIncome).toBeTruthy();
+    expect(vrIncome.amount_cents).toBe(120000);
+    expect(vrIncome.received_date).toBe('2027-03-05');
+    expect(vrIncome.recurrence).toBe('monthly');
+    expect(vrIncome.recurrence_rule_id).toBeTruthy();
+  });
 });

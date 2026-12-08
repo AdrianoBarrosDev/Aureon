@@ -18,11 +18,12 @@ import { Button } from '../../../components/common/Button';
 import { Card } from '../../../components/common/Card';
 import { EmptyState } from '../../../components/common/EmptyState';
 import { LoadingState } from '../../../components/common/LoadingState';
+import { DeleteConfirmModal } from '../../finance/components/DeleteConfirmModal';
 import { ExpenseModal } from '../../finance/components/ExpenseModal';
 import { financeQueryKeys } from '../../finance/hooks/useFinance';
 import { useFinanceMutations } from '../../finance/hooks/useFinanceMutations';
 import { financeApi } from '../../finance/services/finance-api';
-import type { CreateExpensePayload } from '../../finance/types';
+import type { CreateExpensePayload, DeleteRecurrenceScope, Expense } from '../../finance/types';
 import { CreditCardModal } from '../components/CreditCardModal';
 import { CreditCardAnalyticsSection } from '../components/CreditCardAnalyticsSection';
 import { CreditCardVisual } from '../components/CreditCardVisual';
@@ -267,6 +268,7 @@ export function CreditCardsPage() {
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCard | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [deletingExpense, setDeletingExpense] = useState<Expense | null>(null);
 
   const cardsQuery = useCreditCards();
   const alertsQuery = useCreditCardAlerts();
@@ -535,7 +537,11 @@ export function CreditCardsPage() {
                     <td>
                       {exp.installment_number && exp.installment_total
                         ? `${exp.installment_number}/${exp.installment_total}`
-                        : 'À vista'}
+                        : exp.recurrence === 'monthly'
+                          ? 'À vista · Mensal'
+                          : exp.recurrence === 'yearly'
+                            ? 'À vista · Anual'
+                            : 'À vista'}
                     </td>
                     <td>
                       <strong>{formatCents(exp.amount_cents)}</strong>
@@ -545,11 +551,7 @@ export function CreditCardsPage() {
                         size="sm"
                         variant="ghost"
                         aria-label="Excluir despesa"
-                        onClick={() => {
-                          if (window.confirm(`Excluir "${exp.description}"?`)) {
-                            void deleteExpense.mutateAsync(exp.id);
-                          }
-                        }}
+                        onClick={() => setDeletingExpense(exp)}
                       >
                         <Trash2 size={14} />
                       </Button>
@@ -579,6 +581,21 @@ export function CreditCardsPage() {
         isSubmitting={createExpense.isPending}
         onClose={() => setExpenseModalOpen(false)}
         onSubmit={handleCreateCardExpense}
+      />
+
+      <DeleteConfirmModal
+        isOpen={Boolean(deletingExpense)}
+        itemLabel={deletingExpense?.description ?? ''}
+        hasRecurrence={
+          Boolean(deletingExpense?.recurrence_rule_id) ||
+          (deletingExpense?.recurrence !== undefined && deletingExpense.recurrence !== 'none')
+        }
+        isDeleting={deleteExpense.isPending}
+        onClose={() => setDeletingExpense(null)}
+        onConfirm={async (scope: DeleteRecurrenceScope) => {
+          if (!deletingExpense) return;
+          await deleteExpense.mutateAsync({ id: deletingExpense.id, scope });
+        }}
       />
     </PageWrapper>
   );

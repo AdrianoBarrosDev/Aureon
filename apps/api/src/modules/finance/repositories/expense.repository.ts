@@ -241,6 +241,24 @@ export class ExpenseRepository {
     return new Set(rows.map((r) => r.recurrence_rule_id));
   }
 
+  findByMonthWithRule(occurrenceMonth: string): Map<string, Expense> {
+    const stmt = this.db.prepare(`
+      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+             recurrence_rule_id, occurrence_month, notes,
+             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
+      FROM expenses
+      WHERE recurrence_rule_id IS NOT NULL AND occurrence_month = ?
+    `);
+    const rows = stmt.all(occurrenceMonth) as unknown as Expense[];
+    const map = new Map<string, Expense>();
+    for (const row of rows) {
+      if (row.recurrence_rule_id) {
+        map.set(row.recurrence_rule_id, row);
+      }
+    }
+    return map;
+  }
+
   findByRuleId(ruleId: string): Expense[] {
     const stmt = this.db.prepare(`
       SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,

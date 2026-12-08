@@ -2,12 +2,21 @@ import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../../core/errors/app-error.js';
 import { getDatabase, runTransaction } from '../../../database/connection.js';
 import { CashTransactionRepository } from '../../finance/repositories/cash-transaction.repository.js';
+import { IncomeRepository } from '../../finance/repositories/income.repository.js';
+import { RecurringRuleRepository } from '../../finance/repositories/recurring-rule.repository.js';
+import { RecurrenceMaterializer } from '../../finance/services/recurrence-materializer.js';
 import {
   CreditCardRepository,
   type CreateCreditCardDTO,
   type UpdateCreditCardDTO,
 } from '../repositories/credit-card.repository.js';
 import { InvoiceRepository } from '../repositories/invoice.repository.js';
+import {
+  addMonthsToYearMonth,
+  clampDayInMonth,
+  computeInvoiceDates,
+  resolveInvoiceMonthForExpense,
+} from '../utils/invoice-dates.js';
 import type {
   CreditCard,
   CreditCardAlert,
@@ -41,53 +50,12 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-export function addMonthsToYearMonth(yearMonth: string, offset: number): string {
-  const [yStr, mStr] = yearMonth.split('-');
-  const y = Number(yStr);
-  const m = Number(mStr);
-  const dt = new Date(Date.UTC(y, m - 1 + offset, 1));
-  return `${dt.getUTCFullYear()}-${pad2(dt.getUTCMonth() + 1)}`;
-}
-
-export function clampDayInMonth(year: number, month: number, day: number): string {
-  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const safeDay = Math.min(Math.max(1, day), lastDay);
-  return `${year}-${pad2(month)}-${pad2(safeDay)}`;
-}
-
-export function computeInvoiceDates(
-  competenceMonth: string,
-  closingDay: number,
-  dueDay: number,
-): { closing_date: string; due_date: string } {
-  const [yStr, mStr] = competenceMonth.split('-');
-  const year = Number(yStr);
-  const month = Number(mStr);
-
-  const closingDate = clampDayInMonth(year, month, closingDay);
-
-  if (dueDay <= closingDay) {
-    const nextMonth = addMonthsToYearMonth(competenceMonth, 1);
-    const [nyStr, nmStr] = nextMonth.split('-');
-    return {
-      closing_date: closingDate,
-      due_date: clampDayInMonth(Number(nyStr), Number(nmStr), dueDay),
-    };
-  }
-
-  return {
-    closing_date: closingDate,
-    due_date: clampDayInMonth(year, month, dueDay),
-  };
-}
-
-export function resolveInvoiceMonthForExpense(expenseDate: string, closingDay: number): string {
-  const year = Number(expenseDate.slice(0, 4));
-  const month = Number(expenseDate.slice(5, 7));
-  const day = Number(expenseDate.slice(8, 10));
-  const baseMonth = `${year}-${pad2(month)}`;
-  return day >= closingDay ? addMonthsToYearMonth(baseMonth, 1) : baseMonth;
-}
+export {
+  addMonthsToYearMonth,
+  clampDayInMonth,
+  computeInvoiceDates,
+  resolveInvoiceMonthForExpense,
+};
 
 function diffDaysIso(fromIso: string, toIso: string): number {
   const [fy, fm, fd] = fromIso.split('-').map(Number);
@@ -107,11 +75,17 @@ export class CreditCardService {
   private readonly cardRepo: CreditCardRepository;
   private readonly invoiceRepo: InvoiceRepository;
   private readonly cashTxRepo: CashTransactionRepository;
+  private readonly recurringRuleRepo: RecurringRuleRepository;
+  private readonly incomeRepo: IncomeRepository;
+  private readonly recurrenceMaterializer: RecurrenceMaterializer;
 
   constructor(private readonly db: DatabaseSync = getDatabase()) {
     this.cardRepo = new CreditCardRepository(db);
     this.invoiceRepo = new InvoiceRepository(db);
     this.cashTxRepo = new CashTransactionRepository(db);
+    this.recurringRuleRepo = new RecurringRuleRepository(db);
+    this.incomeRepo = new IncomeRepository(db);
+    this.recurrenceMaterializer = new RecurrenceMaterializer(db);
   }
 
   private assertCardExists(id: string): CreditCard {
@@ -160,6 +134,16 @@ export class CreditCardService {
   listCards(referenceDate: string = new Date().toISOString().slice(0, 10)): CreditCardListResponse {
     const cards = this.cardRepo.findAll();
 
+    const invoiceMonthsToEnsure = new Set<string>([referenceDate.slice(0, 7)]);
+    for (const card of cards) {
+      if (card.brand !== 'vr') {
+        invoiceMonthsToEnsure.add(resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25));
+      }
+    }
+    for (const ym of invoiceMonthsToEnsure) {
+      this.recurrenceMaterializer.ensureForInvoiceMonth(ym, referenceDate);
+    }
+
     const cardsWithSummary: CreditCardWithSummary[] = cards.map((card) => {
       const currentMonth =
         card.brand === 'vr'
@@ -190,6 +174,12 @@ export class CreditCardService {
 
   listAlerts(referenceDate: string = new Date().toISOString().slice(0, 10)): CreditCardAlert[] {
     const cards = this.cardRepo.findAll();
+    const refMonth = referenceDate.slice(0, 7);
+    this.recurrenceMaterializer.ensureForInvoiceMonth(refMonth, referenceDate);
+    this.recurrenceMaterializer.ensureForInvoiceMonth(
+      addMonthsToYearMonth(refMonth, 1),
+      referenceDate,
+    );
     const alerts: CreditCardAlert[] = [];
 
     for (const card of cards) {
@@ -220,27 +210,56 @@ export class CreditCardService {
 
   private syncVrIncome(card: CreditCard): void {
     if (card.brand !== 'vr') {
+      const linkedIncomes = this.db
+        .prepare('SELECT id FROM income WHERE credit_card_id = ?')
+        .all(card.id) as Array<{ id: string }>;
+      for (const inc of linkedIncomes) {
+        this.cashTxRepo.deleteByReference('income', inc.id);
+      }
       this.db.prepare('DELETE FROM income WHERE credit_card_id = ?').run(card.id);
+      this.recurringRuleRepo.deleteByCreditCardId(card.id, 'income');
       return;
     }
 
-    const day = String(card.recharge_day ?? 1).padStart(2, '0');
+    const rechargeDay = card.recharge_day ?? 1;
     const yearMonth = new Date().toISOString().slice(0, 7);
-    const receivedDate = `${yearMonth}-${day}`;
+    const year = Number(yearMonth.slice(0, 4));
+    const month = Number(yearMonth.slice(5, 7));
+    const receivedDate = clampDayInMonth(year, month, rechargeDay);
     const description = `Recarga VR - ${card.name}`;
 
-    const existing = this.db
-      .prepare('SELECT id FROM income WHERE credit_card_id = ?')
-      .get(card.id) as { id: string } | undefined;
+    const existingRules = this.recurringRuleRepo.findByCreditCardId(card.id, 'income');
+    if (existingRules.length > 0) {
+      const rule = existingRules[0]!;
+      this.recurringRuleRepo.update(rule.id, {
+        description,
+        amount_cents: card.limit_cents,
+        day_of_month: rechargeDay,
+        start_date: rule.start_date > receivedDate ? receivedDate : rule.start_date,
+      });
 
-    if (existing) {
-      this.db
-        .prepare(
-          `UPDATE income
-           SET description = ?, amount_cents = ?, received_date = ?, recurrence = 'monthly', updated_at = datetime('now')
-           WHERE id = ?`,
-        )
-        .run(description, card.limit_cents, receivedDate, existing.id);
+      const currentMonthIncome = this.db
+        .prepare('SELECT id FROM income WHERE recurrence_rule_id = ? AND occurrence_month = ?')
+        .get(rule.id, yearMonth) as { id: string } | undefined;
+
+      if (currentMonthIncome) {
+        this.incomeRepo.update(currentMonthIncome.id, {
+          description,
+          amount_cents: card.limit_cents,
+          received_date: receivedDate,
+        });
+        this.cashTxRepo.deleteByReference('income', currentMonthIncome.id);
+        this.cashTxRepo.create({
+          transaction_type: 'inflow',
+          amount_cents: card.limit_cents,
+          transaction_date: receivedDate,
+          description,
+          reference_type: 'income',
+          reference_id: currentMonthIncome.id,
+        });
+      } else {
+        this.recurrenceMaterializer.ensureForMonth(year, month);
+      }
       return;
     }
 
@@ -250,13 +269,17 @@ export class CreditCardService {
 
     if (!category) return;
 
-    const id = crypto.randomUUID();
-    this.db
-      .prepare(
-        `INSERT INTO income (id, category_id, description, amount_cents, received_date, recurrence, credit_card_id)
-         VALUES (?, ?, ?, ?, ?, 'monthly', ?)`,
-      )
-      .run(id, category.id, description, card.limit_cents, receivedDate, card.id);
+    this.recurringRuleRepo.create({
+      kind: 'income',
+      description,
+      amount_cents: card.limit_cents,
+      category_id: category.id,
+      frequency: 'monthly',
+      day_of_month: rechargeDay,
+      start_date: receivedDate,
+      credit_card_id: card.id,
+    });
+    this.recurrenceMaterializer.ensureForMonth(year, month);
   }
 
   createCard(dto: CreateCreditCardDTO): CreditCard {
@@ -277,6 +300,12 @@ export class CreditCardService {
 
   deleteCard(id: string): void {
     this.assertCardExists(id);
+    const linkedIncomes = this.db
+      .prepare('SELECT id FROM income WHERE credit_card_id = ?')
+      .all(id) as Array<{ id: string }>;
+    for (const inc of linkedIncomes) {
+      this.cashTxRepo.deleteByReference('income', inc.id);
+    }
     this.cardRepo.delete(id);
   }
 
@@ -286,6 +315,7 @@ export class CreditCardService {
     referenceDate: string = new Date().toISOString().slice(0, 10),
   ): CreditCardInvoiceDetails {
     const card = this.assertCardExists(cardId);
+    this.recurrenceMaterializer.ensureForInvoiceMonth(competenceMonth, referenceDate);
     const invoice = this.buildInvoiceSummary(card, competenceMonth, referenceDate);
     const expenses = this.invoiceRepo.listExpensesForInvoice(cardId, competenceMonth);
     const usedLimitCents = this.invoiceRepo.sumPendingByCard(cardId);
@@ -306,6 +336,7 @@ export class CreditCardService {
     options: { paid_date?: string; create_cash_transaction?: boolean } = {},
   ): CreditCardInvoiceDetails {
     const card = this.assertCardExists(cardId);
+    this.recurrenceMaterializer.ensureForInvoiceMonth(competenceMonth);
     const paidDate = options.paid_date ?? new Date().toISOString().slice(0, 10);
     const createCashTx = options.create_cash_transaction ?? true;
 
@@ -383,6 +414,12 @@ export class CreditCardService {
     const { mode, year } = filter;
     const monthNum = mode === 'month' ? (filter.month ?? 1) : undefined;
     const targetMonth = monthNum ? `${year}-${pad2(monthNum)}` : null;
+
+    if (targetMonth) {
+      this.recurrenceMaterializer.ensureForInvoiceMonth(targetMonth);
+    } else {
+      this.recurrenceMaterializer.ensureForRange(`${year - 1}-12-01`, `${year}-12-31`);
+    }
 
     const whereClause = targetMonth
       ? `e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) = ?`

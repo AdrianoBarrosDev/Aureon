@@ -137,6 +137,10 @@ export function ExpenseModal({
   const selectedCard = cards.find((c) => c.id === selectedCardId) ?? null;
   const isVrCard = selectedCard?.brand === 'vr';
   const expenseDate = watch('expense_date');
+  const installments = watch('installments');
+  const isInstallmentPurchase = Boolean(
+    selectedCard && !isVrCard && !initialData && Number(installments ?? 1) > 1,
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -173,6 +177,9 @@ export function ExpenseModal({
 
   const handleFormSubmit = async (values: ExpenseFormValues) => {
     const cardId = values.credit_card_id?.trim() ? values.credit_card_id.trim() : null;
+    const effectiveInstallments = cardId && !initialData ? (values.installments ?? 1) : undefined;
+    const effectiveRecurrence =
+      effectiveInstallments && effectiveInstallments > 1 ? 'none' : values.recurrence;
     await onSubmit({
       category_id: values.category_id,
       description: values.description.trim(),
@@ -181,10 +188,10 @@ export function ExpenseModal({
       payment_status: cardId ? 'pending' : values.payment_status,
       due_date:
         !cardId && values.payment_status === 'pending' && values.due_date ? values.due_date : null,
-      recurrence: values.recurrence,
+      recurrence: effectiveRecurrence,
       notes: values.notes?.trim() || null,
       credit_card_id: cardId,
-      installments: cardId && !initialData ? (values.installments ?? 1) : undefined,
+      installments: effectiveInstallments,
     });
     onClose();
   };
@@ -327,7 +334,12 @@ export function ExpenseModal({
 
             <Field>
               <Label htmlFor="expense-recurrence">Recorrência</Label>
-              <Select id="expense-recurrence" {...register('recurrence')}>
+              <Select
+                id="expense-recurrence"
+                disabled={isInstallmentPurchase}
+                value={isInstallmentPurchase ? 'none' : undefined}
+                {...register('recurrence')}
+              >
                 <option value="none">Única</option>
                 <option value="monthly">Mensal</option>
                 <option value="yearly">Anual</option>

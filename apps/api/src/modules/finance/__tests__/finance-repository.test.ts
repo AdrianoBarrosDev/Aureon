@@ -122,6 +122,18 @@ describe('Finance Repositories', () => {
     );
     db.exec(fs.readFileSync(recMigrationPath, 'utf-8'));
 
+    const vrMigrationPath = path.resolve(
+      __dirname,
+      '../../../database/migrations/013_add_vr_card_support.sql',
+    );
+    db.exec(fs.readFileSync(vrMigrationPath, 'utf-8'));
+
+    const ccRecMigrationPath = path.resolve(
+      __dirname,
+      '../../../database/migrations/014_credit_card_recurring_rules.sql',
+    );
+    db.exec(fs.readFileSync(ccRecMigrationPath, 'utf-8'));
+
     categoryRepo = new CategoryRepository(db);
     incomeRepo = new IncomeRepository(db);
     expenseRepo = new ExpenseRepository(db);

@@ -7,6 +7,7 @@ import {
   setDatabase,
 } from '../../../database/connection.js';
 import { runMigrations } from '../../../database/migrator.js';
+import { FinanceService } from '../services/finance.service.js';
 
 describe('Finance REST API (/api/v1/finance)', () => {
   beforeEach(() => {
@@ -306,5 +307,116 @@ describe('Finance REST API (/api/v1/finance)', () => {
     expect(decRes.body.data.month).toBe(12);
     expect(decRes.body.data.monthly_spending).toHaveLength(1);
     expect(decRes.body.data.category_spending).toHaveLength(2);
+  });
+
+  it('permite excluir esta e as próximas recorrências (scope=future) mantendo as anteriores', async () => {
+    const app = createApp();
+
+    // Cria despesa recorrente mensal iniciando em 2026-03
+    const createRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_housing',
+      description: 'Internet Fibra',
+      amount_cents: 10000,
+      expense_date: '2026-03-10',
+      payment_status: 'paid',
+      recurrence: 'monthly',
+    });
+    expect(createRes.status).toBe(201);
+
+    // Materializa abril, maio e junho de 2026
+    const listRes = await request(app).get(
+      '/api/v1/finance/expenses?startDate=2026-03-01&endDate=2026-06-30',
+    );
+    expect(listRes.status).toBe(200);
+    const items = listRes.body.data.filter(
+      (e: { description: string }) => e.description === 'Internet Fibra',
+    );
+    expect(items).toHaveLength(4); // Mar, Abr, Mai, Jun
+
+    const mayItem = items.find((e: { occurrence_month: string }) => e.occurrence_month === '2026-05');
+    expect(mayItem).toBeTruthy();
+
+    // Excluir Maio e as próximas (scope=future)
+    const delFutureRes = await request(app).delete(
+      `/api/v1/finance/expenses/${mayItem.id}?scope=future`,
+    );
+    expect(delFutureRes.status).toBe(200);
+
+    // Março e Abril permanecem; Maio, Junho e Julho não existem nem são rematerializados
+    const afterRes = await request(app).get(
+      '/api/v1/finance/expenses?startDate=2026-03-01&endDate=2026-07-31',
+    );
+    const remaining = afterRes.body.data.filter(
+      (e: { description: string }) => e.description === 'Internet Fibra',
+    );
+    expect(remaining).toHaveLength(2);
+    expect(remaining.map((e: { occurrence_month: string }) => e.occurrence_month).sort()).toEqual([
+      '2026-03',
+      '2026-04',
+    ]);
+
+    // Apenas 2 saídas no caixa (Março e Abril)
+    const txRes = await request(app).get('/api/v1/finance/transactions');
+    expect(txRes.body.data).toHaveLength(2);
+  });
+
+  it('não adiciona compras/receitas recorrentes futuras no caixa até data atual >= data do pagamento', async () => {
+    const app = createApp();
+    const service = new FinanceService();
+
+    // Saldo inicial de 5000,00 no passado
+    await request(app).post('/api/v1/finance/incomes').send({
+      category_id: 'cat_inc_salary',
+      description: 'Saldo Inicial',
+      amount_cents: 500000,
+      received_date: '2026-01-05',
+      recurrence: 'none',
+    });
+
+    // Despesa recorrente futura (em 2099-05-15)
+    const futureExpRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_housing',
+      description: 'Assinatura Futura',
+      amount_cents: 12000,
+      expense_date: '2099-05-15',
+      payment_status: 'paid',
+      recurrence: 'monthly',
+    });
+    expect(futureExpRes.status).toBe(201);
+    expect(futureExpRes.body.data.payment_status).toBe('pending');
+
+    // Materializa mês futuro 2099-06 com referência hoje (antes de 2099)
+    const listFutureRes = await request(app).get(
+      '/api/v1/finance/expenses?startDate=2099-05-01&endDate=2099-06-30',
+    );
+    expect(listFutureRes.status).toBe(200);
+    const futureItems = listFutureRes.body.data.filter(
+      (e: { description: string }) => e.description === 'Assinatura Futura',
+    );
+    expect(futureItems).toHaveLength(2);
+    expect(futureItems.every((e: { payment_status: string }) => e.payment_status === 'pending')).toBe(
+      true,
+    );
+
+    // Caixa deve conter apenas a entrada inicial (não as despesas recorrentes futuras)
+    const txBefore = await request(app).get('/api/v1/finance/transactions');
+    expect(txBefore.body.data).toHaveLength(1);
+    expect(txBefore.body.data[0].description).toBe('Saldo Inicial');
+
+    const summaryBefore = service.getSummary(2026, 12, '2026-12-08');
+    expect(summaryBefore.available_cash.available_cash_cents).toBe(500000);
+
+    // Ao marcar manualmente a despesa de maio como paga, ela entra no caixa
+    const mayExp = futureItems.find((e: { occurrence_month: string }) => e.occurrence_month === '2099-05');
+    await request(app).put(`/api/v1/finance/expenses/${mayExp.id}`).send({
+      payment_status: 'paid',
+    });
+
+    const txAfterPay = await request(app).get('/api/v1/finance/transactions');
+    expect(txAfterPay.body.data).toHaveLength(2);
+
+    // Quando um mês futuro novo (2099-07) é materializado já com referenceDate >= 2099-07-15, nasce pago no caixa
+    const summaryOnJul15 = service.getSummary(2099, 7, '2099-07-15');
+    expect(summaryOnJul15.available_cash.available_cash_cents).toBe(476000);
   });
 });
