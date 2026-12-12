@@ -621,8 +621,49 @@ export class FinanceService {
       this.assertCategoryExists(dto.category_id, 'expense');
     }
 
+    let effectiveDto: UpdateExpenseDTO = dto;
+
+    if (existing.credit_card_id) {
+      if (dto.credit_card_id !== undefined && dto.credit_card_id !== existing.credit_card_id) {
+        throw AppError.badRequest(
+          'Não é possível alterar o cartão de uma despesa vinculada a um cartão',
+          'CARD_CHANGE_NOT_ALLOWED',
+        );
+      }
+
+      const dateChanged =
+        dto.expense_date !== undefined && dto.expense_date !== existing.expense_date;
+      if (dateChanged || dto.invoice_month !== undefined) {
+        const card = this.creditCardRepo.findById(existing.credit_card_id);
+        if (card) {
+          const effectiveDate = dto.expense_date ?? existing.expense_date;
+          if (card.brand === 'vr') {
+            effectiveDto = {
+              ...dto,
+              invoice_month: effectiveDate.slice(0, 7),
+              due_date: null,
+            };
+          } else {
+            const nextInvoiceMonth =
+              dto.invoice_month ??
+              resolveInvoiceMonthForExpense(effectiveDate, card.closing_day ?? 25);
+            const { due_date } = computeInvoiceDates(
+              nextInvoiceMonth,
+              card.closing_day ?? 25,
+              card.due_day ?? 5,
+            );
+            effectiveDto = {
+              ...dto,
+              invoice_month: nextInvoiceMonth,
+              due_date,
+            };
+          }
+        }
+      }
+    }
+
     return runTransaction(() => {
-      const updated = this.expenseRepo.update(id, dto);
+      const updated = this.expenseRepo.update(id, effectiveDto);
       if (!updated) {
         throw AppError.notFound('Despesa não encontrada', 'EXPENSE_NOT_FOUND');
       }

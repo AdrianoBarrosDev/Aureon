@@ -99,6 +99,36 @@ export class InvoiceRepository {
     return result?.total_cents ?? 0;
   }
 
+  sumVrIncomesUpToDate(creditCardId: string, upToDate: string): number {
+    const stmt = this.db.prepare(`
+      SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
+      FROM income
+      WHERE credit_card_id = ? AND received_date <= ?
+    `);
+    const result = stmt.get(creditCardId, upToDate) as { total_cents: number } | undefined;
+    return result?.total_cents ?? 0;
+  }
+
+  sumVrIncomesUpToMonth(creditCardId: string, upToMonth: string): number {
+    const stmt = this.db.prepare(`
+      SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
+      FROM income
+      WHERE credit_card_id = ? AND substr(received_date, 1, 7) <= ?
+    `);
+    const result = stmt.get(creditCardId, upToMonth) as { total_cents: number } | undefined;
+    return result?.total_cents ?? 0;
+  }
+
+  sumVrExpensesUpToMonth(creditCardId: string, upToMonth: string): number {
+    const stmt = this.db.prepare(`
+      SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
+      FROM expenses
+      WHERE credit_card_id = ? AND invoice_month <= ?
+    `);
+    const result = stmt.get(creditCardId, upToMonth) as { total_cents: number } | undefined;
+    return result?.total_cents ?? 0;
+  }
+
   sumPendingByCard(creditCardId: string): number {
     const stmt = this.db.prepare(`
       SELECT COALESCE(SUM(amount_cents), 0) AS total_cents

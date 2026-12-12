@@ -268,6 +268,7 @@ export function CreditCardsPage() {
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCard | null>(null);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [deletingExpense, setDeletingExpense] = useState<Expense | null>(null);
 
   const cardsQuery = useCreditCards();
@@ -278,7 +279,7 @@ export function CreditCardsPage() {
   });
   const { createCard, updateCard, deleteCard, payInvoice, reopenInvoice } =
     useCreditCardMutations();
-  const { createExpense, deleteExpense } = useFinanceMutations();
+  const { createExpense, updateExpense, deleteExpense } = useFinanceMutations();
 
   const cards = useMemo(() => cardsQuery.data?.cards ?? [], [cardsQuery.data?.cards]);
 
@@ -312,8 +313,12 @@ export function CreditCardsPage() {
     }
   };
 
-  const handleCreateCardExpense = async (payload: CreateExpensePayload) => {
-    await createExpense.mutateAsync(payload);
+  const handleSaveCardExpense = async (payload: CreateExpensePayload) => {
+    if (editingExpense) {
+      await updateExpense.mutateAsync({ id: editingExpense.id, payload });
+    } else {
+      await createExpense.mutateAsync(payload);
+    }
   };
 
   if (cardsQuery.isLoading) {
@@ -321,6 +326,9 @@ export function CreditCardsPage() {
   }
 
   const invoiceDetails = invoiceQuery.data;
+  const isSelectedVr = selectedCard?.brand === 'vr';
+  const currentMonthIso = new Date().toISOString().slice(0, 7);
+  const isFutureSelectedMonth = selectedMonth > currentMonthIso;
 
   return (
     <PageWrapper>
@@ -403,8 +411,16 @@ export function CreditCardsPage() {
 
       {selectedCard && invoiceDetails && (
         <Card
-          title={`Fatura — ${selectedCard.name} (•••• ${selectedCard.last_four})`}
-          subtitle={`Limite disponível: ${formatCents(invoiceDetails.available_limit_cents)} de ${formatCents(selectedCard.limit_cents)}`}
+          title={
+            isSelectedVr
+              ? `Extrato VR — ${selectedCard.name} (•••• ${selectedCard.last_four})`
+              : `Fatura — ${selectedCard.name} (•••• ${selectedCard.last_four})`
+          }
+          subtitle={
+            isSelectedVr
+              ? `${isFutureSelectedMonth ? 'Saldo projetado' : 'Saldo disponível'}: ${formatCents(invoiceDetails.available_limit_cents)} (Recarga mensal: ${formatCents(selectedCard.limit_cents)})`
+              : `Limite disponível: ${formatCents(invoiceDetails.available_limit_cents)} de ${formatCents(selectedCard.limit_cents)}`
+          }
           actions={
             <ActionsRow>
               <Button
@@ -453,38 +469,58 @@ export function CreditCardsPage() {
             </MonthSwitcher>
 
             <ActionsRow>
-              <Button size="sm" variant="secondary" onClick={() => setExpenseModalOpen(true)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setEditingExpense(null);
+                  setExpenseModalOpen(true);
+                }}
+              >
                 <Plus size={14} />
                 Lançar despesa no cartão
               </Button>
 
-              {invoiceDetails.invoice.status === 'open' ? (
-                <Button
-                  size="sm"
-                  variant="accent"
-                  disabled={payInvoice.isPending || invoiceDetails.invoice.total_cents === 0}
-                  onClick={() => {
-                    void payInvoice.mutateAsync({ id: selectedCard.id, month: selectedMonth });
-                  }}
-                >
-                  <CheckCircle2 size={14} />
-                  {payInvoice.isPending ? 'Pagando...' : 'Marcar fatura como paga'}
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={reopenInvoice.isPending}
-                  onClick={() => {
-                    void reopenInvoice.mutateAsync({ id: selectedCard.id, month: selectedMonth });
-                  }}
-                >
-                  <RotateCcw size={14} />
-                  Reabrir fatura
-                </Button>
-              )}
+              {!isSelectedVr &&
+                (invoiceDetails.invoice.status === 'open' ? (
+                  <Button
+                    size="sm"
+                    variant="accent"
+                    disabled={payInvoice.isPending || invoiceDetails.invoice.total_cents === 0}
+                    onClick={() => {
+                      void payInvoice.mutateAsync({ id: selectedCard.id, month: selectedMonth });
+                    }}
+                  >
+                    <CheckCircle2 size={14} />
+                    {payInvoice.isPending ? 'Pagando...' : 'Marcar fatura como paga'}
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={reopenInvoice.isPending}
+                    onClick={() => {
+                      void reopenInvoice.mutateAsync({ id: selectedCard.id, month: selectedMonth });
+                    }}
+                  >
+                    <RotateCcw size={14} />
+                    Reabrir fatura
+                  </Button>
+                ))}
             </ActionsRow>
           </InvoiceHeaderBar>
+
+          {isSelectedVr && invoiceDetails.available_limit_cents < 0 && (
+            <AlertBanner $overdue style={{ marginBottom: 16 }}>
+              <AlertMessage>
+                <AlertTriangle size={18} />
+                <span>
+                  Atenção: os gastos no VR ultrapassaram o saldo disponível em{' '}
+                  {formatCents(Math.abs(invoiceDetails.available_limit_cents))}.
+                </span>
+              </AlertMessage>
+            </AlertBanner>
+          )}
 
           <InvoiceMetricsGrid>
             <MetricBox>
@@ -547,14 +583,27 @@ export function CreditCardsPage() {
                       <strong>{formatCents(exp.amount_cents)}</strong>
                     </td>
                     <td style={{ textAlign: 'right' }}>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label="Excluir despesa"
-                        onClick={() => setDeletingExpense(exp)}
-                      >
-                        <Trash2 size={14} />
-                      </Button>
+                      <ActionsRow style={{ justifyContent: 'flex-end' }}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Editar despesa"
+                          onClick={() => {
+                            setEditingExpense(exp);
+                            setExpenseModalOpen(true);
+                          }}
+                        >
+                          <Pencil size={14} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="Excluir despesa"
+                          onClick={() => setDeletingExpense(exp)}
+                        >
+                          <Trash2 size={14} />
+                        </Button>
+                      </ActionsRow>
                     </td>
                   </tr>
                 ))}
@@ -577,10 +626,14 @@ export function CreditCardsPage() {
       <ExpenseModal
         isOpen={expenseModalOpen}
         categories={categoriesQuery.data ?? []}
+        initialData={editingExpense}
         defaultCreditCardId={selectedCardId}
-        isSubmitting={createExpense.isPending}
-        onClose={() => setExpenseModalOpen(false)}
-        onSubmit={handleCreateCardExpense}
+        isSubmitting={createExpense.isPending || updateExpense.isPending}
+        onClose={() => {
+          setExpenseModalOpen(false);
+          setEditingExpense(null);
+        }}
+        onSubmit={handleSaveCardExpense}
       />
 
       <DeleteConfirmModal

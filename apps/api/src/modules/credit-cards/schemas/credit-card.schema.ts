@@ -14,6 +14,11 @@ const baseCreditCardSchema = z.object({
     .number()
     .int('Limite deve ser um número inteiro em centavos')
     .positive('Limite deve ser maior que zero'),
+  initial_balance_cents: z
+    .number()
+    .int('Saldo inicial deve ser um número inteiro em centavos')
+    .min(0, 'Saldo inicial não pode ser negativo')
+    .default(0),
   closing_day: z
     .number()
     .int()

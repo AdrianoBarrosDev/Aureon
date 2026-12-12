@@ -428,4 +428,176 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     expect(vrIncome.recurrence).toBe('monthly');
     expect(vrIncome.recurrence_rule_id).toBeTruthy();
   });
+
+  it('acumula saldo inicial e recargas entre meses no VR, respeita recharge_day e permite saldo negativo', async () => {
+    const app = createApp();
+    const service = new CreditCardService();
+
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const currentMonthNum = now.getUTCMonth() + 1;
+    const currentMonth = `${currentYear}-${String(currentMonthNum).padStart(2, '0')}`;
+    const nextMonthDate = new Date(Date.UTC(currentYear, currentMonthNum, 1));
+    const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, '0')}`;
+
+    const vrRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'VR Alimentação',
+      brand: 'vr',
+      last_four: '5544',
+      limit_cents: 95395,
+      initial_balance_cents: 154306,
+      recharge_day: 28,
+    });
+    expect(vrRes.status).toBe(201);
+    const vrId = vrRes.body.data.id as string;
+
+    // Antes do dia de recarga (dia 10 < dia 28): conta apenas o saldo inicial (154306)
+    const beforeRecharge = service.listCards(`${currentMonth}-10`);
+    const vrBefore = beforeRecharge.cards.find((c) => c.id === vrId)!;
+    expect(vrBefore.available_limit_cents).toBe(154306);
+
+    // No dia da recarga (dia 28): soma a recarga do mês (154306 + 95395 = 249701)
+    const onRecharge = service.listCards(`${currentMonth}-28`);
+    const vrOnRecharge = onRecharge.cards.find((c) => c.id === vrId)!;
+    expect(vrOnRecharge.available_limit_cents).toBe(249701);
+
+    // Lança despesa recorrente mensal de R$ 500,00 no VR no mês corrente
+    const expRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_food',
+      description: 'Almoço mensal',
+      amount_cents: 50000,
+      expense_date: `${currentMonth}-10`,
+      credit_card_id: vrId,
+      recurrence: 'monthly',
+    });
+    expect(expRes.status).toBe(201);
+
+    // No mês corrente após a despesa (dia 28): 249701 - 50000 = 199701
+    const afterExp = service.listCards(`${currentMonth}-28`);
+    expect(afterExp.cards.find((c) => c.id === vrId)!.available_limit_cents).toBe(199701);
+
+    // Projeção para o próximo mês: acumula 199701 + 95395 (nova recarga) - 50000 (despesa recorrente) = 245096
+    const nextMonthDetails = service.getInvoiceDetails(vrId, nextMonth, `${currentMonth}-10`);
+    expect(nextMonthDetails.available_limit_cents).toBe(245096);
+
+    // Lança gasto alto que excede o saldo para validar exibição de saldo negativo como alerta
+    const bigExpRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_food',
+      description: 'Compra extraordinária',
+      amount_cents: 300000,
+      expense_date: `${currentMonth}-12`,
+      credit_card_id: vrId,
+    });
+    expect(bigExpRes.status).toBe(201);
+
+    const negativeList = service.listCards(`${currentMonth}-12`);
+    expect(negativeList.cards.find((c) => c.id === vrId)!.available_limit_cents).toBe(
+      154306 - 50000 - 300000,
+    );
+  });
+
+  it('edita despesa de cartão de crédito e VR recalculando fatura, vencimento e saldo sem permitir troca de cartão', async () => {
+    const app = createApp();
+    const service = new CreditCardService();
+
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const currentMonthNum = now.getUTCMonth() + 1;
+    const currentMonth = `${currentYear}-${String(currentMonthNum).padStart(2, '0')}`;
+    const nextMonthDate = new Date(Date.UTC(currentYear, currentMonthNum, 1));
+    const nextMonth = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, '0')}`;
+
+    const creditRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'Nubank Teste',
+      brand: 'mastercard',
+      last_four: '1234',
+      limit_cents: 500000,
+      closing_day: 10,
+      due_day: 20,
+    });
+    expect(creditRes.status).toBe(201);
+    const creditCardId = creditRes.body.data.id as string;
+
+    const vrRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'VR Teste',
+      brand: 'vr',
+      last_four: '5678',
+      limit_cents: 100000,
+      initial_balance_cents: 50000,
+      recharge_day: 1,
+    });
+    expect(vrRes.status).toBe(201);
+    const vrId = vrRes.body.data.id as string;
+
+    // 1. Cria despesa no cartão de crédito antes do fechamento (dia 05 < 10 -> mês atual)
+    const creditExpRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_food',
+      description: 'Jantar',
+      amount_cents: 10000,
+      expense_date: `${currentMonth}-05`,
+      credit_card_id: creditCardId,
+    });
+    expect(creditExpRes.status).toBe(201);
+    const creditExpId = creditExpRes.body.data.id as string;
+    expect(creditExpRes.body.data.invoice_month).toBe(currentMonth);
+
+    // Edita data cruzando closing_day (dia 15 >= 10 -> próxima fatura)
+    const updatedCreditExp = await request(app)
+      .put(`/api/v1/finance/expenses/${creditExpId}`)
+      .send({
+        description: 'Jantar Especial',
+        amount_cents: 15000,
+        expense_date: `${currentMonth}-15`,
+        credit_card_id: creditCardId,
+      });
+    expect(updatedCreditExp.status).toBe(200);
+    expect(updatedCreditExp.body.data.description).toBe('Jantar Especial');
+    expect(updatedCreditExp.body.data.amount_cents).toBe(15000);
+    expect(updatedCreditExp.body.data.invoice_month).toBe(nextMonth);
+    expect(updatedCreditExp.body.data.due_date).toBe(`${nextMonth}-20`);
+
+    // 2. Cria despesa no VR e edita valor + mês
+    const vrExpRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_food',
+      description: 'Almoço VR',
+      amount_cents: 4000,
+      expense_date: `${currentMonth}-05`,
+      credit_card_id: vrId,
+    });
+    expect(vrExpRes.status).toBe(201);
+    const vrExpId = vrExpRes.body.data.id as string;
+    expect(vrExpRes.body.data.payment_status).toBe('paid');
+
+    // Edita apenas o valor no mês atual -> saldo VR recalcula (50000 + 100000 - 10000 = 140000)
+    const updatedVrAmount = await request(app)
+      .put(`/api/v1/finance/expenses/${vrExpId}`)
+      .send({
+        amount_cents: 10000,
+      });
+    expect(updatedVrAmount.status).toBe(200);
+    const vrAfterAmount = service
+      .listCards(`${currentMonth}-10`)
+      .cards.find((c) => c.id === vrId)!;
+    expect(vrAfterAmount.available_limit_cents).toBe(140000);
+
+    // Edita a data da despesa VR para o próximo mês -> invoice_month muda e payment_status permanece 'paid'
+    const updatedVrDate = await request(app)
+      .put(`/api/v1/finance/expenses/${vrExpId}`)
+      .send({
+        expense_date: `${nextMonth}-03`,
+      });
+    expect(updatedVrDate.status).toBe(200);
+    expect(updatedVrDate.body.data.invoice_month).toBe(nextMonth);
+    expect(updatedVrDate.body.data.payment_status).toBe('paid');
+    expect(updatedVrDate.body.data.due_date).toBeNull();
+
+    // 3. Tentar trocar o cartão vinculado deve falhar com 400
+    const changeCardAttempt = await request(app)
+      .put(`/api/v1/finance/expenses/${creditExpId}`)
+      .send({
+        credit_card_id: vrId,
+      });
+    expect(changeCardAttempt.status).toBe(400);
+    expect(changeCardAttempt.body.error.code).toBe('CARD_CHANGE_NOT_ALLOWED');
+  });
 });

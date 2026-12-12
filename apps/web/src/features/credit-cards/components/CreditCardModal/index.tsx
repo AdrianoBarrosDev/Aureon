@@ -34,6 +34,11 @@ const creditCardFormSchema = z
       .string()
       .trim()
       .refine((v) => parseBrlToCents(v) > 0, 'Valor deve ser maior que zero'),
+    initial_balance_display: z
+      .string()
+      .trim()
+      .optional()
+      .refine((v) => !v || parseBrlToCents(v) >= 0, 'Saldo inicial não pode ser negativo'),
     closing_day: z.coerce.number().int().min(1, 'Entre 1 e 31').max(31, 'Entre 1 e 31').optional().nullable(),
     due_day: z.coerce.number().int().min(1, 'Entre 1 e 31').max(31, 'Entre 1 e 31').optional().nullable(),
     recharge_day: z.coerce.number().int().min(1, 'Entre 1 e 31').max(31, 'Entre 1 e 31').optional().nullable(),
@@ -104,6 +109,7 @@ export function CreditCardModal({
       brand: 'mastercard',
       last_four: '',
       limit_display: '',
+      initial_balance_display: '0,00',
       closing_day: 25,
       due_day: 5,
       recharge_day: 5,
@@ -122,6 +128,7 @@ export function CreditCardModal({
         brand: initialData.brand,
         last_four: initialData.last_four,
         limit_display: formatCentsToBrlInput(initialData.limit_cents),
+        initial_balance_display: formatCentsToBrlInput(initialData.initial_balance_cents ?? 0),
         closing_day: initialData.closing_day ?? 25,
         due_day: initialData.due_day ?? 5,
         recharge_day: initialData.recharge_day ?? 5,
@@ -133,6 +140,7 @@ export function CreditCardModal({
         brand: 'mastercard',
         last_four: '',
         limit_display: '',
+        initial_balance_display: '0,00',
         closing_day: 25,
         due_day: 5,
         recharge_day: 5,
@@ -150,6 +158,7 @@ export function CreditCardModal({
       brand: values.brand as CreditCardBrand,
       last_four: values.last_four,
       limit_cents: parseBrlToCents(values.limit_display),
+      initial_balance_cents: isVrCard ? parseBrlToCents(values.initial_balance_display || '0') : 0,
       closing_day: isVrCard ? null : (values.closing_day ?? 25),
       due_day: isVrCard ? null : (values.due_day ?? 5),
       recharge_day: isVrCard ? (values.recharge_day ?? 5) : null,
@@ -215,11 +224,24 @@ export function CreditCardModal({
           </RowFields>
 
           {isVr ? (
-            <Field>
-              <Label htmlFor="card-recharge">Dia de Recarga</Label>
-              <Input id="card-recharge" type="number" min={1} max={31} {...register('recharge_day')} />
-              {errors.recharge_day && <ErrorText>{errors.recharge_day.message}</ErrorText>}
-            </Field>
+            <RowFields>
+              <Field>
+                <Label htmlFor="card-recharge">Dia de Recarga</Label>
+                <Input id="card-recharge" type="number" min={1} max={31} {...register('recharge_day')} />
+                {errors.recharge_day && <ErrorText>{errors.recharge_day.message}</ErrorText>}
+              </Field>
+              <Field>
+                <Label htmlFor="card-initial-balance">Saldo Inicial / Acumulado (R$)</Label>
+                <Input
+                  id="card-initial-balance"
+                  placeholder="0,00"
+                  {...register('initial_balance_display')}
+                />
+                {errors.initial_balance_display && (
+                  <ErrorText>{errors.initial_balance_display.message}</ErrorText>
+                )}
+              </Field>
+            </RowFields>
           ) : (
             <RowFields>
               <Field>

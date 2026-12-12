@@ -12,6 +12,7 @@ export interface CreditCard {
   brand: CreditCardBrand;
   last_four: string;
   limit_cents: number;
+  initial_balance_cents: number;
   closing_day: number | null;
   due_day: number | null;
   recharge_day: number | null;

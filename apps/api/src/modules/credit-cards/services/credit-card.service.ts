@@ -131,6 +131,25 @@ export class CreditCardService {
     };
   }
 
+  private computeVrAvailability(
+    card: CreditCard,
+    targetMonth: string,
+    referenceDate: string,
+  ): { usedLimitCents: number; availableLimitCents: number } {
+    const currentMonth = referenceDate.slice(0, 7);
+    const creditedCents =
+      targetMonth === currentMonth
+        ? card.initial_balance_cents + this.invoiceRepo.sumVrIncomesUpToDate(card.id, referenceDate)
+        : card.initial_balance_cents + this.invoiceRepo.sumVrIncomesUpToMonth(card.id, targetMonth);
+    const spentUpToMonth = this.invoiceRepo.sumVrExpensesUpToMonth(card.id, targetMonth);
+    const usedLimitCents = this.invoiceRepo.sumExpensesForInvoice(card.id, targetMonth);
+
+    return {
+      usedLimitCents,
+      availableLimitCents: creditedCents - spentUpToMonth,
+    };
+  }
+
   listCards(referenceDate: string = new Date().toISOString().slice(0, 10)): CreditCardListResponse {
     const cards = this.cardRepo.findAll();
 
@@ -150,11 +169,16 @@ export class CreditCardService {
           ? referenceDate.slice(0, 7)
           : resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25);
       const currentInvoice = this.buildInvoiceSummary(card, currentMonth, referenceDate);
-      const usedLimitCents =
+      const { usedLimitCents, availableLimitCents } =
         card.brand === 'vr'
-          ? this.invoiceRepo.sumExpensesForInvoice(card.id, currentMonth)
-          : this.invoiceRepo.sumPendingByCard(card.id);
-      const availableLimitCents = Math.max(0, card.limit_cents - usedLimitCents);
+          ? this.computeVrAvailability(card, currentMonth, referenceDate)
+          : (() => {
+              const used = this.invoiceRepo.sumPendingByCard(card.id);
+              return {
+                usedLimitCents: used,
+                availableLimitCents: Math.max(0, card.limit_cents - used),
+              };
+            })();
 
       return {
         ...card,
@@ -315,11 +339,28 @@ export class CreditCardService {
     referenceDate: string = new Date().toISOString().slice(0, 10),
   ): CreditCardInvoiceDetails {
     const card = this.assertCardExists(cardId);
-    this.recurrenceMaterializer.ensureForInvoiceMonth(competenceMonth, referenceDate);
+    const currentMonth = referenceDate.slice(0, 7);
+    if (card.brand === 'vr' && competenceMonth > currentMonth) {
+      this.recurrenceMaterializer.ensureForRange(
+        `${currentMonth}-01`,
+        `${competenceMonth}-28`,
+        referenceDate,
+      );
+    } else {
+      this.recurrenceMaterializer.ensureForInvoiceMonth(competenceMonth, referenceDate);
+    }
     const invoice = this.buildInvoiceSummary(card, competenceMonth, referenceDate);
     const expenses = this.invoiceRepo.listExpensesForInvoice(cardId, competenceMonth);
-    const usedLimitCents = this.invoiceRepo.sumPendingByCard(cardId);
-    const availableLimitCents = Math.max(0, card.limit_cents - usedLimitCents);
+    const { usedLimitCents, availableLimitCents } =
+      card.brand === 'vr'
+        ? this.computeVrAvailability(card, competenceMonth, referenceDate)
+        : (() => {
+            const used = this.invoiceRepo.sumPendingByCard(cardId);
+            return {
+              usedLimitCents: used,
+              availableLimitCents: Math.max(0, card.limit_cents - used),
+            };
+          })();
 
     return {
       card,

@@ -176,16 +176,28 @@ export function ExpenseModal({
   if (!isOpen) return null;
 
   const handleFormSubmit = async (values: ExpenseFormValues) => {
-    const cardId = values.credit_card_id?.trim() ? values.credit_card_id.trim() : null;
+    const cardId =
+      initialData?.credit_card_id ??
+      (values.credit_card_id?.trim() ? values.credit_card_id.trim() : null);
     const effectiveInstallments = cardId && !initialData ? (values.installments ?? 1) : undefined;
+    const effectivePaymentStatus =
+      cardId && initialData
+        ? initialData.payment_status
+        : cardId
+          ? 'pending'
+          : values.payment_status;
     const effectiveRecurrence =
-      effectiveInstallments && effectiveInstallments > 1 ? 'none' : values.recurrence;
+      cardId && initialData
+        ? initialData.recurrence
+        : effectiveInstallments && effectiveInstallments > 1
+          ? 'none'
+          : values.recurrence;
     await onSubmit({
       category_id: values.category_id,
       description: values.description.trim(),
       amount_cents: parseBrlToCents(values.amount_display),
       expense_date: values.expense_date,
-      payment_status: cardId ? 'pending' : values.payment_status,
+      payment_status: effectivePaymentStatus,
       due_date:
         !cardId && values.payment_status === 'pending' && values.due_date ? values.due_date : null,
       recurrence: effectiveRecurrence,
@@ -245,7 +257,11 @@ export function ExpenseModal({
           <RowFields>
             <Field>
               <Label htmlFor="expense-card">Cartão (opcional)</Label>
-              <Select id="expense-card" {...register('credit_card_id')}>
+              <Select
+                id="expense-card"
+                disabled={Boolean(initialData?.credit_card_id)}
+                {...register('credit_card_id')}
+              >
                 <option value="">Nenhum / À vista em conta</option>
                 {cards.map((card) => (
                   <option key={card.id} value={card.id}>
@@ -336,7 +352,7 @@ export function ExpenseModal({
               <Label htmlFor="expense-recurrence">Recorrência</Label>
               <Select
                 id="expense-recurrence"
-                disabled={isInstallmentPurchase}
+                disabled={isInstallmentPurchase || Boolean(initialData?.credit_card_id)}
                 value={isInstallmentPurchase ? 'none' : undefined}
                 {...register('recurrence')}
               >

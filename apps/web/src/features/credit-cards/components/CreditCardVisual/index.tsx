@@ -119,10 +119,11 @@ const InvoiceLabel = styled.span`
   margin-top: 4px;
 `;
 
-const InvoiceAmount = styled.div`
+const InvoiceAmount = styled.div<{ $negative?: boolean }>`
   font-size: 1.5rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  color: ${({ $negative }) => ($negative ? '#FCA5A5' : '#FFFFFF')};
 `;
 
 const LimitBarTrack = styled.div`
@@ -201,11 +202,22 @@ export function CreditCardVisual({
   onPayInvoice,
 }: CreditCardVisualProps) {
   const { current_invoice: inv } = card;
+  const isVr = card.brand === 'vr';
+  const isNegativeVr = isVr && card.available_limit_cents < 0;
   const usedPercent =
     card.limit_cents > 0 ? Math.round((card.used_limit_cents / card.limit_cents) * 100) : 0;
 
-  const alertText =
-    inv.alert_status === 'paid'
+  const pillStatus: 'paid' | 'overdue' | 'due_soon' | 'open' = isVr
+    ? isNegativeVr
+      ? 'overdue'
+      : 'paid'
+    : inv.alert_status;
+
+  const alertText = isVr
+    ? isNegativeVr
+      ? 'Saldo negativo'
+      : 'Benefício VR'
+    : inv.alert_status === 'paid'
       ? 'Paga'
       : inv.alert_status === 'overdue'
         ? `Vencida (${Math.abs(inv.days_until_due)}d)`
@@ -225,10 +237,10 @@ export function CreditCardVisual({
       <TopRow>
         <BrandTag>{BRAND_LABELS[card.brand]}</BrandTag>
         <RightIcons>
-          <AlertPill $status={inv.alert_status}>
-            {inv.alert_status === 'paid' ? (
+          <AlertPill $status={pillStatus}>
+            {pillStatus === 'paid' ? (
               <CheckCircle2 size={12} />
-            ) : inv.alert_status === 'open' ? (
+            ) : pillStatus === 'open' ? (
               <Clock size={12} />
             ) : (
               <AlertTriangle size={12} />
@@ -244,29 +256,52 @@ export function CreditCardVisual({
           <span>{card.name}</span>
           <LastFour>•••• {card.last_four}</LastFour>
         </CardName>
-        <InvoiceLabel>Fatura atual ({inv.competence_month})</InvoiceLabel>
-        <InvoiceAmount>
-          {privacyMode ? 'R$ ••••••' : formatCents(inv.total_cents)}
+        <InvoiceLabel>
+          {isVr ? 'Saldo disponível' : `Fatura atual (${inv.competence_month})`}
+        </InvoiceLabel>
+        <InvoiceAmount $negative={isNegativeVr}>
+          {privacyMode
+            ? 'R$ ••••••'
+            : formatCents(isVr ? card.available_limit_cents : inv.total_cents)}
         </InvoiceAmount>
       </MiddleRow>
 
-      <LimitBarTrack title={`Limite utilizado: ${usedPercent}%`}>
-        <LimitBarFill $percent={usedPercent} $high={usedPercent >= 80} />
+      <LimitBarTrack
+        title={
+          isVr
+            ? `Gastos no mês: ${usedPercent}% da recarga mensal`
+            : `Limite utilizado: ${usedPercent}%`
+        }
+      >
+        <LimitBarFill $percent={usedPercent} $high={isNegativeVr || usedPercent >= 80} />
       </LimitBarTrack>
 
       <BottomRow>
-        <DatesGroup>
-          <div>
-            FECH.
-            <strong>{formatShortDate(inv.closing_date)}</strong>
-          </div>
-          <div>
-            VENC.
-            <strong>{formatShortDate(inv.due_date)}</strong>
-          </div>
-        </DatesGroup>
+        {isVr ? (
+          <DatesGroup>
+            <div>
+              GASTOS NO MÊS
+              <strong>{privacyMode ? 'R$ •••' : formatCents(inv.total_cents)}</strong>
+            </div>
+            <div>
+              RECARGA
+              <strong>Dia {card.recharge_day ?? 1}</strong>
+            </div>
+          </DatesGroup>
+        ) : (
+          <DatesGroup>
+            <div>
+              FECH.
+              <strong>{formatShortDate(inv.closing_date)}</strong>
+            </div>
+            <div>
+              VENC.
+              <strong>{formatShortDate(inv.due_date)}</strong>
+            </div>
+          </DatesGroup>
+        )}
 
-        {onPayInvoice && inv.status === 'open' && inv.total_cents > 0 && (
+        {!isVr && onPayInvoice && inv.status === 'open' && inv.total_cents > 0 && (
           <PayButton
             type="button"
             disabled={isPaying}
