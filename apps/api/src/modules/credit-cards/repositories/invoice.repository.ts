@@ -129,13 +129,31 @@ export class InvoiceRepository {
     return result?.total_cents ?? 0;
   }
 
-  sumPendingByCard(creditCardId: string): number {
+  sumPendingByCard(creditCardId: string, currentInvoiceMonth?: string): number {
+    if (!currentInvoiceMonth) {
+      const stmt = this.db.prepare(`
+        SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
+        FROM expenses
+        WHERE credit_card_id = ? AND payment_status = 'pending'
+      `);
+      const result = stmt.get(creditCardId) as { total_cents: number } | undefined;
+      return result?.total_cents ?? 0;
+    }
+
     const stmt = this.db.prepare(`
       SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
       FROM expenses
-      WHERE credit_card_id = ? AND payment_status = 'pending'
+      WHERE credit_card_id = ?
+        AND payment_status = 'pending'
+        AND (
+          recurrence_rule_id IS NULL
+          OR installment_group_id IS NOT NULL
+          OR invoice_month <= ?
+        )
     `);
-    const result = stmt.get(creditCardId) as { total_cents: number } | undefined;
+    const result = stmt.get(creditCardId, currentInvoiceMonth) as
+      | { total_cents: number }
+      | undefined;
     return result?.total_cents ?? 0;
   }
 

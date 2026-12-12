@@ -600,4 +600,68 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     expect(changeCardAttempt.status).toBe(400);
     expect(changeCardAttempt.body.error.code).toBe('CARD_CHANGE_NOT_ALLOWED');
   });
+
+  it('não subtrai recorrências mensais futuras do limite disponível do cartão, mantendo a fatura atual e parcelamentos', async () => {
+    const app = createApp();
+    const service = new CreditCardService();
+
+    const cardRes = await request(app).post('/api/v1/credit-cards').send({
+      name: 'Nubank Limite',
+      brand: 'mastercard',
+      last_four: '4321',
+      limit_cents: 100000,
+      closing_day: 25,
+      due_day: 5,
+    });
+    expect(cardRes.status).toBe(201);
+    const cardId = cardRes.body.data.id as string;
+
+    const recurringRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_housing',
+      description: 'Assinatura Streaming',
+      amount_cents: 5000,
+      expense_date: '2026-07-10',
+      credit_card_id: cardId,
+      recurrence: 'monthly',
+    });
+    expect(recurringRes.status).toBe(201);
+
+    // Na fatura atual (2026-07), a recorrência atual consome R$ 50,00 do limite
+    const initialList = service.listCards('2026-07-10');
+    const initialCard = initialList.cards.find((c) => c.id === cardId)!;
+    expect(initialCard.used_limit_cents).toBe(5000);
+    expect(initialCard.available_limit_cents).toBe(95000);
+
+    // Ao navegar para meses futuros (materializando as recorrências futuras), o limite disponível não deve cair
+    const augDetails = service.getInvoiceDetails(cardId, '2026-08', '2026-07-10');
+    expect(augDetails.invoice.total_cents).toBe(5000);
+    expect(augDetails.used_limit_cents).toBe(5000);
+    expect(augDetails.available_limit_cents).toBe(95000);
+
+    const sepDetails = service.getInvoiceDetails(cardId, '2026-09', '2026-07-10');
+    expect(sepDetails.invoice.total_cents).toBe(5000);
+    expect(sepDetails.used_limit_cents).toBe(5000);
+    expect(sepDetails.available_limit_cents).toBe(95000);
+
+    const afterFutureList = service.listCards('2026-07-10');
+    const afterFutureCard = afterFutureList.cards.find((c) => c.id === cardId)!;
+    expect(afterFutureCard.used_limit_cents).toBe(5000);
+    expect(afterFutureCard.available_limit_cents).toBe(95000);
+
+    // Compra parcelada (3x R$ 100,00) continua abatendo todas as parcelas pendentes do limite
+    const installmentRes = await request(app).post('/api/v1/finance/expenses').send({
+      category_id: 'cat_exp_housing',
+      description: 'Compra Parcelada',
+      amount_cents: 30000,
+      expense_date: '2026-07-10',
+      credit_card_id: cardId,
+      installments: 3,
+    });
+    expect(installmentRes.status).toBe(201);
+
+    const withInstallments = service.listCards('2026-07-10');
+    const cardWithInstallments = withInstallments.cards.find((c) => c.id === cardId)!;
+    expect(cardWithInstallments.used_limit_cents).toBe(35000);
+    expect(cardWithInstallments.available_limit_cents).toBe(65000);
+  });
 });

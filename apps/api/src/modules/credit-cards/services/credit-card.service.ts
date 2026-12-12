@@ -173,7 +173,7 @@ export class CreditCardService {
         card.brand === 'vr'
           ? this.computeVrAvailability(card, currentMonth, referenceDate)
           : (() => {
-              const used = this.invoiceRepo.sumPendingByCard(card.id);
+              const used = this.invoiceRepo.sumPendingByCard(card.id, currentMonth);
               return {
                 usedLimitCents: used,
                 availableLimitCents: Math.max(0, card.limit_cents - used),
@@ -188,7 +188,9 @@ export class CreditCardService {
       };
     });
 
-    const openInvoicesTotalCents = this.invoiceRepo.sumAllPendingCreditCardExpenses();
+    const openInvoicesTotalCents = cardsWithSummary
+      .filter((card) => card.brand !== 'vr')
+      .reduce((sum, card) => sum + card.used_limit_cents, 0);
 
     return {
       cards: cardsWithSummary,
@@ -351,11 +353,12 @@ export class CreditCardService {
     }
     const invoice = this.buildInvoiceSummary(card, competenceMonth, referenceDate);
     const expenses = this.invoiceRepo.listExpensesForInvoice(cardId, competenceMonth);
+    const currentInvoiceMonth = resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25);
     const { usedLimitCents, availableLimitCents } =
       card.brand === 'vr'
         ? this.computeVrAvailability(card, competenceMonth, referenceDate)
         : (() => {
-            const used = this.invoiceRepo.sumPendingByCard(cardId);
+            const used = this.invoiceRepo.sumPendingByCard(cardId, currentInvoiceMonth);
             return {
               usedLimitCents: used,
               availableLimitCents: Math.max(0, card.limit_cents - used),
