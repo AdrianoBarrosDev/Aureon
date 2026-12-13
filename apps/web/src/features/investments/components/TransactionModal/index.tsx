@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import Decimal from 'decimal.js';
 import { X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import styled from 'styled-components';
@@ -9,11 +8,9 @@ import {
   CloseButton,
   ErrorText,
   Field,
-  Form,
   Input,
   Label,
   ModalBackdrop,
-  ModalCard,
   ModalFooter,
   ModalHeader,
   ModalTitle,
@@ -28,25 +25,108 @@ import {
   type TransactionFormValues,
 } from '../../schemas/investment-form.schema';
 import type { Asset, PortfolioItem, RecordTransactionPayload } from '../../types';
+import { simulateInvestmentTransaction } from '../../utils/simulate-transaction';
+import { TransactionSimulationPanel } from './TransactionSimulationPanel';
+
+const SimulationModalCard = styled.div`
+  width: 100%;
+  max-width: 920px;
+  max-height: 92vh;
+  background-color: ${({ theme }) => theme.colors.surface};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: 0 20px 60px rgba(17, 42, 34, 0.18);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+`;
+
+const StyledHeader = styled(ModalHeader)`
+  padding: 18px 24px;
+  border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 16px;
+  }
+`;
+
+const ModalForm = styled.form`
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+`;
+
+const ModalBodyGrid = styled.div`
+  padding: 20px 24px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 20px;
+  align-items: start;
+
+  ${({ theme }) => theme.media.mobile} {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+`;
+
+const FormSection = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.md};
+  min-width: 0;
+`;
+
+const SectionTitle = styled.h3`
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.colors.textPrimary};
+  margin: 0;
+`;
+
+const StyledFooter = styled(ModalFooter)`
+  padding: 14px 24px;
+  border-top: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surface};
+  margin-top: 0;
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 14px 16px;
+  }
+`;
 
 const TotalPreviewBox = styled.div`
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.sm};
-  padding: 10px 12px;
+  padding: 12px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 0.875rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+
+  strong {
+    font-size: 0.9375rem;
+    color: ${({ theme }) => theme.colors.textPrimary};
+  }
 `;
 
 const CheckboxRow = styled.label`
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textSecondary};
   cursor: pointer;
+
+  input {
+    accent-color: ${({ theme }) => theme.colors.primary};
+  }
 `;
 
 const CustodyHint = styled.span`
@@ -114,35 +194,46 @@ export function TransactionModal({
     });
   }, [isOpen, defaultAssetId, assets, reset]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   const watchedAssetId = watch('asset_id');
   const watchedType = watch('transaction_type');
   const watchedQuantity = watch('quantity');
   const watchedUnitPrice = watch('unit_price');
   const watchedFees = watch('fees');
+  const watchedRecordCash = watch('record_cash_transaction');
 
-  const availableQty = useMemo(() => {
-    const pos = positions.find((p) => p.asset.id === watchedAssetId);
-    return pos?.quantity ?? 0;
-  }, [positions, watchedAssetId]);
+  const selectedPosition = useMemo(
+    () => positions.find((p) => p.asset.id === watchedAssetId),
+    [positions, watchedAssetId],
+  );
 
-  const parsedQty = Number(String(watchedQuantity ?? '').replace(',', '.'));
-  const exceedsCustody =
-    watchedType === 'sell' && Number.isFinite(parsedQty) && parsedQty > availableQty;
+  const availableQty = selectedPosition?.quantity ?? 0;
 
-  const estimatedTotalCents = useMemo(() => {
+  const simulation = useMemo(() => {
     const qty = Number(String(watchedQuantity ?? '').replace(',', '.'));
     const unitCents = parseBrlInputToCents(String(watchedUnitPrice ?? ''));
     const feesCents = watchedFees ? parseBrlInputToCents(String(watchedFees)) : 0;
 
-    if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(unitCents) || unitCents <= 0) {
-      return 0;
-    }
+    return simulateInvestmentTransaction({
+      position: selectedPosition,
+      transactionType: watchedType,
+      quantity: Number.isFinite(qty) && qty > 0 ? qty : 0,
+      unitPriceCents: Number.isInteger(unitCents) && unitCents > 0 ? unitCents : 0,
+      feesCents: Number.isInteger(feesCents) && feesCents >= 0 ? feesCents : 0,
+    });
+  }, [selectedPosition, watchedType, watchedQuantity, watchedUnitPrice, watchedFees]);
 
-    const safeFees = Number.isInteger(feesCents) && feesCents >= 0 ? feesCents : 0;
-    const gross = new Decimal(qty).times(unitCents);
-    const total = watchedType === 'buy' ? gross.plus(safeFees) : gross.minus(safeFees);
-    return Math.max(0, total.toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber());
-  }, [watchedQuantity, watchedUnitPrice, watchedFees, watchedType]);
+  const exceedsCustody = simulation.isInvalidQuantity;
 
   if (!isOpen) return null;
 
@@ -172,114 +263,140 @@ export function TransactionModal({
 
   return (
     <ModalBackdrop onClick={onClose}>
-      <ModalCard onClick={(e) => e.stopPropagation()}>
-        <ModalHeader>
-          <ModalTitle>Registrar Operação</ModalTitle>
+      <SimulationModalCard
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tx-modal-title"
+      >
+        <StyledHeader>
+          <ModalTitle id="tx-modal-title">Registrar Operação</ModalTitle>
           <CloseButton type="button" onClick={onClose} aria-label="Fechar modal">
             <X size={20} />
           </CloseButton>
-        </ModalHeader>
+        </StyledHeader>
 
-        <Form onSubmit={handleSubmit(handleFormSubmit)}>
-          <RowFields>
-            <Field>
-              <Label htmlFor="tx-asset">Ativo</Label>
-              <Select id="tx-asset" {...register('asset_id')}>
-                <option value="">Selecione...</option>
-                {assets.map((asset) => (
-                  <option key={asset.id} value={asset.id}>
-                    {asset.ticker} — {asset.name}
-                  </option>
-                ))}
-              </Select>
-              {errors.asset_id && <ErrorText>{errors.asset_id.message}</ErrorText>}
-            </Field>
+        <ModalForm onSubmit={handleSubmit(handleFormSubmit)}>
+          <ModalBodyGrid>
+            <FormSection>
+              <SectionTitle>Dados da operação</SectionTitle>
 
-            <Field>
-              <Label htmlFor="tx-type">Tipo de Operação</Label>
-              <Select id="tx-type" {...register('transaction_type')}>
-                <option value="buy">Compra</option>
-                <option value="sell">Venda</option>
-              </Select>
-            </Field>
-          </RowFields>
+              <RowFields>
+                <Field>
+                  <Label htmlFor="tx-asset">Ativo</Label>
+                  <Select id="tx-asset" {...register('asset_id')}>
+                    <option value="">Selecione...</option>
+                    {assets.map((asset) => (
+                      <option key={asset.id} value={asset.id}>
+                        {asset.ticker} — {asset.name}
+                      </option>
+                    ))}
+                  </Select>
+                  {errors.asset_id && <ErrorText>{errors.asset_id.message}</ErrorText>}
+                </Field>
 
-          {watchedType === 'sell' && (
-            <CustodyHint>
-              Saldo disponível em custódia: <strong>{availableQty.toLocaleString('pt-BR')}</strong>
-            </CustodyHint>
-          )}
+                <Field>
+                  <Label htmlFor="tx-type">Tipo de Operação</Label>
+                  <Select id="tx-type" {...register('transaction_type')}>
+                    <option value="buy">Compra</option>
+                    <option value="sell">Venda</option>
+                  </Select>
+                </Field>
+              </RowFields>
 
-          <RowFields>
-            <Field>
-              <Label htmlFor="tx-quantity">Quantidade</Label>
-              <Input
-                id="tx-quantity"
-                inputMode="decimal"
-                placeholder="Ex: 100"
-                {...register('quantity')}
-              />
-              {errors.quantity && <ErrorText>{errors.quantity.message}</ErrorText>}
-              {exceedsCustody && (
-                <ErrorText>
-                  Quantidade excede a custódia disponível ({availableQty.toLocaleString('pt-BR')}).
-                </ErrorText>
+              {watchedType === 'sell' && (
+                <CustodyHint>
+                  Saldo disponível em custódia:{' '}
+                  <strong>{availableQty.toLocaleString('pt-BR')}</strong>
+                </CustodyHint>
               )}
-            </Field>
 
-            <Field>
-              <Label htmlFor="tx-unit-price">Preço Unitário (R$)</Label>
-              <Input
-                id="tx-unit-price"
-                inputMode="decimal"
-                placeholder="Ex: 32,50"
-                {...register('unit_price')}
-              />
-              {errors.unit_price && <ErrorText>{errors.unit_price.message}</ErrorText>}
-            </Field>
-          </RowFields>
+              <RowFields>
+                <Field>
+                  <Label htmlFor="tx-quantity">Quantidade</Label>
+                  <Input
+                    id="tx-quantity"
+                    inputMode="decimal"
+                    placeholder="Ex: 100"
+                    {...register('quantity')}
+                  />
+                  {errors.quantity && <ErrorText>{errors.quantity.message}</ErrorText>}
+                  {exceedsCustody && (
+                    <ErrorText>
+                      Quantidade excede a custódia disponível ({availableQty.toLocaleString('pt-BR')}).
+                    </ErrorText>
+                  )}
+                </Field>
 
-          <RowFields>
-            <Field>
-              <Label htmlFor="tx-fees">Taxas / Corretagem (R$)</Label>
-              <Input id="tx-fees" inputMode="decimal" placeholder="0,00" {...register('fees')} />
-              {errors.fees && <ErrorText>{errors.fees.message}</ErrorText>}
-            </Field>
+                <Field>
+                  <Label htmlFor="tx-unit-price">Preço Unitário (R$)</Label>
+                  <Input
+                    id="tx-unit-price"
+                    inputMode="decimal"
+                    placeholder="Ex: 32,50"
+                    {...register('unit_price')}
+                  />
+                  {errors.unit_price && <ErrorText>{errors.unit_price.message}</ErrorText>}
+                </Field>
+              </RowFields>
 
-            <Field>
-              <Label htmlFor="tx-date">Data da Operação</Label>
-              <Input id="tx-date" type="date" {...register('transaction_date')} />
-              {errors.transaction_date && <ErrorText>{errors.transaction_date.message}</ErrorText>}
-            </Field>
-          </RowFields>
+              <RowFields>
+                <Field>
+                  <Label htmlFor="tx-fees">Taxas / Corretagem (R$)</Label>
+                  <Input id="tx-fees" inputMode="decimal" placeholder="0,00" {...register('fees')} />
+                  {errors.fees && <ErrorText>{errors.fees.message}</ErrorText>}
+                </Field>
 
-          <TotalPreviewBox>
-            <span>{watchedType === 'buy' ? 'Total do Aporte (c/ taxas)' : 'Total Líquido da Venda'}</span>
-            <strong>{formatCentsToBRL(estimatedTotalCents)}</strong>
-          </TotalPreviewBox>
+                <Field>
+                  <Label htmlFor="tx-date">Data da Operação</Label>
+                  <Input id="tx-date" type="date" {...register('transaction_date')} />
+                  {errors.transaction_date && <ErrorText>{errors.transaction_date.message}</ErrorText>}
+                </Field>
+              </RowFields>
 
-          <Field>
-            <Label htmlFor="tx-notes">Observações (opcional)</Label>
-            <Textarea id="tx-notes" rows={2} {...register('notes')} />
-          </Field>
+              <Field>
+                <Label htmlFor="tx-notes">Observações (opcional)</Label>
+                <Textarea
+                  id="tx-notes"
+                  rows={2}
+                  placeholder="Adicione alguma observação..."
+                  {...register('notes')}
+                />
+              </Field>
 
-          <CheckboxRow>
-            <input type="checkbox" {...register('record_cash_transaction')} />
-            <span>Refletir movimentação automaticamente no fluxo de caixa</span>
-          </CheckboxRow>
+              <TotalPreviewBox>
+                <span>
+                  {watchedType === 'buy'
+                    ? 'Total do Aporte (c/ taxas)'
+                    : 'Total Líquido da Venda'}
+                </span>
+                <strong>{formatCentsToBRL(simulation.operationTotalCents)}</strong>
+              </TotalPreviewBox>
 
-          {submitError && <ErrorText>{submitError}</ErrorText>}
+              <CheckboxRow>
+                <input type="checkbox" {...register('record_cash_transaction')} />
+                <span>Refletir movimentação automaticamente no fluxo de caixa</span>
+              </CheckboxRow>
 
-          <ModalFooter>
+              {submitError && <ErrorText>{submitError}</ErrorText>}
+            </FormSection>
+
+            <TransactionSimulationPanel
+              simulation={simulation}
+              recordCashTransaction={Boolean(watchedRecordCash)}
+            />
+          </ModalBodyGrid>
+
+          <StyledFooter>
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancelar
             </Button>
             <Button type="submit" disabled={isSubmitting || exceedsCustody || assets.length === 0}>
               {isSubmitting ? 'Registrando...' : 'Confirmar Operação'}
             </Button>
-          </ModalFooter>
-        </Form>
-      </ModalCard>
+          </StyledFooter>
+        </ModalForm>
+      </SimulationModalCard>
     </ModalBackdrop>
   );
 }
