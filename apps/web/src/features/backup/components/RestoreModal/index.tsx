@@ -4,6 +4,7 @@ import styled from 'styled-components';
 import { Button } from '../../../../components/common/Button';
 import {
   CloseButton,
+  ErrorText,
   Field,
   Form,
   Input,
@@ -19,7 +20,7 @@ export interface RestoreModalProps {
   backup: BackupInfo | null;
   isRestoring: boolean;
   onClose: () => void;
-  onConfirmRestore: (filename: string) => Promise<void>;
+  onConfirmRestore: (filename: string, currentPassword: string) => Promise<void>;
 }
 
 const WarningBox = styled.div`
@@ -49,20 +50,43 @@ export function RestoreModal({
   onConfirmRestore,
 }: RestoreModalProps) {
   const [confirmText, setConfirmText] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   if (!backup) return null;
 
   const isMatched = confirmText.trim() === CONFIRM_WORD;
+  const canSubmit = isMatched && currentPassword.length > 0 && !isRestoring;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isMatched || isRestoring) return;
-    await onConfirmRestore(backup.filename);
-    setConfirmText('');
+    setError(null);
+
+    if (!isMatched) {
+      setError(`Digite ${CONFIRM_WORD} para confirmar a restauração.`);
+      return;
+    }
+    if (!currentPassword) {
+      setError('Informe sua senha atual para confirmar a restauração.');
+      return;
+    }
+    if (isRestoring) return;
+
+    try {
+      await onConfirmRestore(backup.filename, currentPassword);
+      setConfirmText('');
+      setCurrentPassword('');
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao restaurar backup.');
+    }
   };
 
   const handleClose = () => {
+    if (isRestoring) return;
     setConfirmText('');
+    setCurrentPassword('');
+    setError(null);
     onClose();
   };
 
@@ -71,7 +95,7 @@ export function RestoreModal({
       <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <ModalTitle>Restaurar Banco de Dados</ModalTitle>
-          <CloseButton aria-label="Fechar modal" onClick={handleClose}>
+          <CloseButton aria-label="Fechar modal" onClick={handleClose} disabled={isRestoring}>
             <X size={20} />
           </CloseButton>
         </ModalHeader>
@@ -79,9 +103,9 @@ export function RestoreModal({
         <WarningBox>
           <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
-            Você está prestes a substituir o banco de dados atual pelo arquivo{' '}
-            <strong>{backup.filename}</strong>. Um backup preventivo automático será criado antes
-            da substituição.
+            Você está prestes a substituir o banco de dados inteiro (todos os usuários) pelo
+            arquivo <strong>{backup.filename}</strong>. Um backup preventivo automático será criado
+            antes da substituição.
           </div>
         </WarningBox>
 
@@ -100,11 +124,25 @@ export function RestoreModal({
             />
           </Field>
 
+          <Field>
+            <Label htmlFor="restore-password-input">Confirme com a sua senha atual:</Label>
+            <Input
+              id="restore-password-input"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Sua senha de administrador"
+            />
+          </Field>
+
+          {error && <ErrorText>{error}</ErrorText>}
+
           <Actions>
-            <Button variant="secondary" onClick={handleClose} disabled={isRestoring}>
+            <Button type="button" variant="secondary" onClick={handleClose} disabled={isRestoring}>
               Cancelar
             </Button>
-            <Button type="submit" variant="danger" disabled={!isMatched || isRestoring}>
+            <Button type="submit" variant="danger" disabled={!canSubmit}>
               {isRestoring ? 'Restaurando...' : 'Confirmar Restauração'}
             </Button>
           </Actions>

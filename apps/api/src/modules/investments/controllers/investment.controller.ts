@@ -19,6 +19,14 @@ function requireParamId(req: Request): string {
   return id;
 }
 
+function requireUserId(req: Request): string {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw AppError.unauthorized('Autenticação necessária', 'AUTH_REQUIRED');
+  }
+  return userId;
+}
+
 export class InvestmentController {
   constructor(private readonly service: InvestmentService = new InvestmentService()) {}
 
@@ -26,8 +34,9 @@ export class InvestmentController {
 
   listAssets = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const filters = assetFilterQuerySchema.parse(req.query);
-      const assets = this.service.listAssets(filters);
+      const assets = this.service.listAssets(userId, filters);
       sendSuccess(res, assets);
     } catch (error) {
       next(error);
@@ -36,8 +45,9 @@ export class InvestmentController {
 
   getAssetById = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
-      const detail = this.service.getAssetById(id);
+      const detail = this.service.getAssetById(userId, id);
       sendSuccess(res, detail);
     } catch (error) {
       next(error);
@@ -46,8 +56,9 @@ export class InvestmentController {
 
   createAsset = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = createAssetSchema.parse(req.body);
-      const created = this.service.createAsset(payload);
+      const created = this.service.createAsset(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
@@ -56,9 +67,10 @@ export class InvestmentController {
 
   updateAsset = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateAssetSchema.parse(req.body);
-      const updated = this.service.updateAsset(id, payload);
+      const updated = this.service.updateAsset(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
@@ -67,8 +79,9 @@ export class InvestmentController {
 
   deleteAsset = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
-      this.service.deleteAsset(id);
+      this.service.deleteAsset(userId, id);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -79,8 +92,9 @@ export class InvestmentController {
 
   listTransactions = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const filters = transactionFilterQuerySchema.parse(req.query);
-      const transactions = this.service.listTransactions(filters);
+      const transactions = this.service.listTransactions(userId, filters);
       sendSuccess(res, transactions);
     } catch (error) {
       next(error);
@@ -89,8 +103,9 @@ export class InvestmentController {
 
   recordTransaction = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = createInvestmentTransactionSchema.parse(req.body);
-      const result = this.service.recordTransaction(payload);
+      const result = this.service.recordTransaction(userId, payload);
       sendSuccess(res, result, 201);
     } catch (error) {
       next(error);
@@ -99,9 +114,10 @@ export class InvestmentController {
 
   updateTransaction = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateInvestmentTransactionSchema.parse(req.body);
-      const result = this.service.updateTransaction(id, payload);
+      const result = this.service.updateTransaction(userId, id, payload);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -110,8 +126,9 @@ export class InvestmentController {
 
   deleteTransaction = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
-      const result = this.service.deleteTransaction(id);
+      const result = this.service.deleteTransaction(userId, id);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -120,9 +137,10 @@ export class InvestmentController {
 
   // --- Portfolio ---
 
-  getPortfolio = (_req: Request, res: Response, next: NextFunction): void => {
+  getPortfolio = (req: Request, res: Response, next: NextFunction): void => {
     try {
-      const portfolio = this.service.getPortfolio();
+      const userId = requireUserId(req);
+      const portfolio = this.service.getPortfolio(userId);
       sendSuccess(res, portfolio);
     } catch (error) {
       next(error);

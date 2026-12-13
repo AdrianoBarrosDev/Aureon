@@ -45,9 +45,9 @@ export class BackupController {
     }
   };
 
-  exportJson = (_req: Request, res: Response, next: NextFunction): void => {
+  exportJson = (req: Request, res: Response, next: NextFunction): void => {
     try {
-      const payload = this.jsonPortabilityService.exportAll();
+      const payload = this.jsonPortabilityService.exportForUser(req.user!.id);
       const dateStr = new Date().toISOString().slice(0, 10);
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="aureon-export-${dateStr}.json"`);
@@ -59,7 +59,11 @@ export class BackupController {
 
   importJson = (req: Request, res: Response, next: NextFunction): void => {
     try {
-      const result = this.jsonPortabilityService.importAll(req.body);
+      const rawPayload =
+        req.body && typeof req.body === 'object' && 'payload' in req.body && !('data' in req.body)
+          ? (req.body as { payload: unknown }).payload
+          : req.body;
+      const result = this.jsonPortabilityService.importForUser(req.user!.id, rawPayload);
       sendSuccess(res, result);
     } catch (error) {
       next(error);

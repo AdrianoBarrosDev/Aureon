@@ -89,8 +89,21 @@ export const sensitiveRateLimiter = createRateLimiter({
   message: 'Muitas tentativas em endpoint sensível. Aguarde um minuto.',
 });
 
-export const pinRateLimiter = createRateLimiter({
+export const authRateLimiter = createRateLimiter({
   windowMs: 60 * 1000,
-  max: 5,
-  message: 'Muitas tentativas de PIN. Aguarde um minuto antes de tentar novamente.',
+  max: 10,
+  message: 'Muitas tentativas de autenticação. Aguarde um minuto antes de tentar novamente.',
+  keyGenerator: (req: Request) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const body =
+      req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const rawIdentifier =
+      typeof body.identifier === 'string'
+        ? body.identifier
+        : typeof body.username === 'string'
+          ? body.username
+          : '';
+    const normalizedIdentifier = rawIdentifier.trim().toLowerCase() || 'anonymous';
+    return `${ip}:${normalizedIdentifier}`;
+  },
 });

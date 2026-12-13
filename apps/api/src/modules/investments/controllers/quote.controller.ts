@@ -17,14 +17,23 @@ function requireAssetId(req: Request): string {
   return id;
 }
 
+function requireUserId(req: Request): string {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw AppError.unauthorized('Autenticação necessária', 'AUTH_REQUIRED');
+  }
+  return userId;
+}
+
 export class QuoteController {
   constructor(private readonly service: QuoteService = new QuoteService()) {}
 
   updatePrice = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const assetId = requireAssetId(req);
       const payload = upsertAssetPriceSchema.parse(req.body);
-      const saved = this.service.updateManualPrice(assetId, payload);
+      const saved = this.service.updateManualPrice(userId, assetId, payload);
       sendSuccess(res, saved, 201);
     } catch (error) {
       next(error);
@@ -33,9 +42,10 @@ export class QuoteController {
 
   getPriceHistory = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const assetId = requireAssetId(req);
       const { limit } = priceHistoryQuerySchema.parse(req.query);
-      const history = this.service.getPriceHistory(assetId, limit);
+      const history = this.service.getPriceHistory(userId, assetId, limit);
       sendSuccess(res, history);
     } catch (error) {
       next(error);

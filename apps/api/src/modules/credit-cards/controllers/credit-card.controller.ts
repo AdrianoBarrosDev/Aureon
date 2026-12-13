@@ -25,21 +25,31 @@ function requireParamMonth(req: Request): string {
   return month;
 }
 
+function requireUserId(req: Request): string {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw AppError.unauthorized('Autenticação necessária', 'AUTH_REQUIRED');
+  }
+  return userId;
+}
+
 export class CreditCardController {
   constructor(private readonly service = new CreditCardService()) {}
 
-  listCards = (_req: Request, res: Response, next: NextFunction): void => {
+  listCards = (req: Request, res: Response, next: NextFunction): void => {
     try {
-      const data = this.service.listCards();
+      const userId = requireUserId(req);
+      const data = this.service.listCards(userId);
       sendSuccess(res, data);
     } catch (error) {
       next(error);
     }
   };
 
-  listAlerts = (_req: Request, res: Response, next: NextFunction): void => {
+  listAlerts = (req: Request, res: Response, next: NextFunction): void => {
     try {
-      const alerts = this.service.listAlerts();
+      const userId = requireUserId(req);
+      const alerts = this.service.listAlerts(userId);
       sendSuccess(res, alerts);
     } catch (error) {
       next(error);
@@ -48,8 +58,9 @@ export class CreditCardController {
 
   createCard = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const parsed = createCreditCardSchema.parse(req.body);
-      const card = this.service.createCard(parsed);
+      const card = this.service.createCard(userId, parsed);
       sendSuccess(res, card, 201);
     } catch (error) {
       next(error);
@@ -58,9 +69,10 @@ export class CreditCardController {
 
   updateCard = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const parsed = updateCreditCardSchema.parse(req.body);
-      const card = this.service.updateCard(id, parsed);
+      const card = this.service.updateCard(userId, id, parsed);
       sendSuccess(res, card);
     } catch (error) {
       next(error);
@@ -69,8 +81,9 @@ export class CreditCardController {
 
   deleteCard = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
-      this.service.deleteCard(id);
+      this.service.deleteCard(userId, id);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -79,9 +92,10 @@ export class CreditCardController {
 
   getInvoice = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const month = requireParamMonth(req);
-      const details = this.service.getInvoiceDetails(id, month);
+      const details = this.service.getInvoiceDetails(userId, id, month);
       sendSuccess(res, details);
     } catch (error) {
       next(error);
@@ -90,10 +104,11 @@ export class CreditCardController {
 
   payInvoice = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const month = requireParamMonth(req);
       const parsed = payInvoiceSchema.parse(req.body ?? {});
-      const details = this.service.payInvoice(id, month, parsed);
+      const details = this.service.payInvoice(userId, id, month, parsed);
       sendSuccess(res, details);
     } catch (error) {
       next(error);
@@ -102,9 +117,10 @@ export class CreditCardController {
 
   reopenInvoice = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const month = requireParamMonth(req);
-      const details = this.service.reopenInvoice(id, month);
+      const details = this.service.reopenInvoice(userId, id, month);
       sendSuccess(res, details);
     } catch (error) {
       next(error);
@@ -113,6 +129,7 @@ export class CreditCardController {
 
   getAnalytics = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const now = new Date();
       const rawMode = typeof req.query.mode === 'string' ? req.query.mode : 'year';
@@ -132,7 +149,7 @@ export class CreditCardController {
             : now.getMonth() + 1
           : undefined;
 
-      const analytics = this.service.getAnalytics(id, { mode, year, month });
+      const analytics = this.service.getAnalytics(userId, id, { mode, year, month });
       sendSuccess(res, analytics);
     } catch (error) {
       next(error);

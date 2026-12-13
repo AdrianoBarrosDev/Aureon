@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import styled from 'styled-components';
 import { Button } from '../../../components/common/Button';
 import { Card } from '../../../components/common/Card';
 import { LoadingState } from '../../../components/common/LoadingState';
+import { useAuth } from '../../auth/hooks/useAuth';
 import { CreditCardVisual } from '../../credit-cards/components/CreditCardVisual';
 import {
   useCreditCardAlerts,
@@ -33,7 +34,19 @@ import { useDashboardSummary } from '../hooks/useDashboardSummary';
 import type { DashboardPeriod } from '../types';
 import { formatCentsToBRL } from '../utils/formatters';
 
-const PRIVACY_STORAGE_KEY = 'aureon:dashboard:privacy';
+const PRIVACY_STORAGE_KEY_PREFIX = 'aureon:dashboard:privacy-mode';
+
+function getPrivacyStorageKey(userId: string): string {
+  return `${PRIVACY_STORAGE_KEY_PREFIX}:${userId}`;
+}
+
+function readPrivacyMode(storageKey: string): boolean {
+  try {
+    return window.localStorage.getItem(storageKey) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 const PageWrapper = styled.div`
   display: flex;
@@ -234,23 +247,36 @@ const ErrorBanner = styled.div`
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [period, setPeriod] = useState<DashboardPeriod>('6m');
   const [cardIndex, setCardIndex] = useState(0);
-  const [privacyMode, setPrivacyMode] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(PRIVACY_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const privacyStorageKey = user?.id ? getPrivacyStorageKey(user.id) : null;
+  const [privacyState, setPrivacyState] = useState<{
+    key: string | null;
+    value: boolean;
+  }>(() => ({
+    key: privacyStorageKey,
+    value: privacyStorageKey ? readPrivacyMode(privacyStorageKey) : false,
+  }));
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(PRIVACY_STORAGE_KEY, String(privacyMode));
-    } catch {
-      // Ignora erro de storage em ambientes restritos
+  const privacyMode =
+    privacyState.key === privacyStorageKey
+      ? privacyState.value
+      : privacyStorageKey
+        ? readPrivacyMode(privacyStorageKey)
+        : false;
+
+  const handleTogglePrivacyMode = () => {
+    const nextValue = !privacyMode;
+    setPrivacyState({ key: privacyStorageKey, value: nextValue });
+    if (privacyStorageKey) {
+      try {
+        window.localStorage.setItem(privacyStorageKey, String(nextValue));
+      } catch {
+        // Ignora erro de storage em ambientes restritos
+      }
     }
-  }, [privacyMode]);
+  };
 
   const summaryQuery = useDashboardSummary();
   const evolutionQuery = useDashboardEvolution(period);
@@ -287,7 +313,7 @@ export function DashboardPage() {
 
         <Button
           variant="secondary"
-          onClick={() => setPrivacyMode((prev) => !prev)}
+          onClick={handleTogglePrivacyMode}
           aria-pressed={privacyMode}
         >
           {privacyMode ? <Eye size={16} /> : <EyeOff size={16} />}

@@ -1,10 +1,10 @@
 PRD — Aureon
 Plataforma Local de Controle Financeiro Pessoal e Gestão de Investimentos
 
-Versão: 3.0
-Status: Draft
+Versão: 3.1
+Status: Ativo
 Tipo: Aplicação web local e responsiva
-Modelo de utilização: Single-user
+Modelo de utilização: Multi-usuário (multi-tenant lógico local)
 Modelo de armazenamento: SQLite
 Formato complementar: JSON
 Mercado inicial: Brasil
@@ -13,7 +13,7 @@ Modelo de acesso: Gratuito
 1. Visão do produto
 1.1. Objetivo
 
-Desenvolver uma aplicação local de controle financeiro pessoal e acompanhamento de investimentos, permitindo que um único usuário tenha uma visão clara, centralizada e organizada de sua situação financeira.
+Desenvolver uma aplicação local de controle financeiro pessoal e acompanhamento de investimentos, permitindo que cada usuário tenha uma visão clara, centralizada e organizada de sua situação financeira, com isolamento completo dos seus dados.
 
 A aplicação deverá permitir o cadastro manual de rendimentos, despesas e movimentações de investimentos, além de oferecer ferramentas para acompanhar a evolução patrimonial, rentabilidade da carteira, lucros, prejuízos e recebimentos de dividendos.
 
@@ -39,10 +39,10 @@ Como meu patrimônio evoluiu nos últimos meses?
 A experiência deverá priorizar simplicidade, clareza e facilidade de utilização.
 
 1.3. Diretrizes do produto
-A aplicação será destinada inicialmente a uma única pessoa.
-Não haverá sistema de cadastro de usuários.
-Não haverá autenticação ou login.
-Não haverá gerenciamento de múltiplas contas de usuários.
+A aplicação suportará múltiplas contas de usuários no mesmo banco SQLite local, com isolamento lógico estrito dos dados por usuário.
+Haverá autenticação por usuário ou e-mail e senha, com sessão segura via Cookie HttpOnly (e suporte opcional a Bearer token).
+Haverá auto-cadastro de novas contas (/register) quando habilitado pelo administrador, além de gerenciamento de usuários por administradores (papéis admin e member).
+Operações destrutivas ou sensíveis (importação JSON, restauração física de backup, alteração de senha e exclusão de conta) exigirão confirmação da senha atual da conta autenticada.
 A aplicação será executada localmente.
 Não será necessário contratar hospedagem ou infraestrutura em nuvem.
 Os dados serão armazenados localmente.
@@ -59,7 +59,7 @@ Não haverá módulo de Imposto de Renda.
 Não haverá execução de operações financeiras.
 1.4. Público-alvo
 
-A aplicação será desenvolvida inicialmente para uso pessoal, considerando um único usuário que deseja:
+A aplicação será desenvolvida para uso pessoal ou familiar em rede local, atendendo um ou mais usuários independentes que desejam:
 
 Organizar suas finanças.
 Controlar rendimentos e despesas.
@@ -71,8 +71,9 @@ Ter seus dados armazenados localmente.
 Realizar backups de maneira simples.
 2. Escopo do produto
 
-A plataforma será dividida em seis grandes áreas:
+A plataforma será dividida em sete grandes áreas:
 
+Autenticação, contas e controle de acesso.
 Dashboard financeiro.
 Controle de finanças pessoais.
 Gestão de investimentos.
@@ -85,19 +86,19 @@ Todas as áreas deverão utilizar uma fonte de dados centralizada, evitando dive
 3. Requisitos funcionais
 3.1. Inicialização da aplicação
 
-Objetivo: disponibilizar a aplicação localmente, sem exigir cadastro ou autenticação.
+Objetivo: disponibilizar a aplicação localmente com estrutura multi-usuário segura, inicializando banco de dados, migrações versionadas e configurações padrão do sistema.
 
 Funcionalidades
 Inicialização da aplicação.
 Carregamento do banco de dados local.
 Verificação da existência do banco.
-Criação automática da estrutura inicial quando necessário.
+Criação automática da estrutura inicial e aplicação de migrações (incluindo migrações locais opcionais fora do versionamento).
 Verificação de integridade do banco.
-Inicialização das configurações padrão.
+Inicialização das configurações padrão do sistema e geração segura de segredo de sessão quando necessário.
 Tratamento de falhas na inicialização.
 Requisitos
-RF-001: A aplicação deve funcionar sem cadastro de usuários.
-RF-002: A aplicação deve funcionar sem autenticação.
+RF-001: A aplicação deve autenticar usuários por identificador (usuário ou e-mail) e senha antes de liberar acesso aos dados financeiros.
+RF-002: A aplicação deve suportar auto-cadastro de contas (/register) quando o modo de registro estiver aberto e gerenciamento de usuários por administradores.
 RF-003: A aplicação deve inicializar utilizando um banco de dados SQLite local.
 RF-004: A aplicação deve criar a estrutura do banco automaticamente na primeira execução.
 RF-005: A aplicação deve verificar a disponibilidade e integridade do banco durante a inicialização.
@@ -526,37 +527,35 @@ RF-061: O sistema deve permitir exportar informações financeiras.
 RF-062: O sistema deve apresentar informações organizadas e consistentes.
 3.9. Backup e gerenciamento de dados
 
-Objetivo: permitir que o usuário proteja suas informações financeiras e consiga realizar backups e restaurações com facilidade.
+Objetivo: permitir que os usuários protejam suas informações financeiras, separando portabilidade individual em JSON de backups físicos completos do SQLite.
 
 Este módulo será essencial, pois todos os dados estarão armazenados localmente.
 
-3.9.1. Backup
+3.9.1. Backup físico (Administradores)
 
 Funcionalidades:
 
-Criar backup manual.
-Exportar todos os dados.
-Escolher o local de destino do backup.
+Criar backup manual do banco SQLite (restrito a usuários admin).
+Listar e baixar arquivos de backup físico (restrito a usuários admin).
 Identificar data e horário do backup.
-Criar arquivo de backup em formato próprio.
-Permitir backup do banco SQLite.
-Exportar informações estruturadas em JSON.
-3.9.2. Restauração
+
+3.9.2. Restauração física (Administradores)
 
 Funcionalidades:
 
-Selecionar arquivo de backup.
+Selecionar arquivo de backup físico (restrito a usuários admin).
+Exigir confirmação explícita e senha atual do administrador autenticado.
 Validar arquivo antes da restauração.
-Apresentar informações do backup.
-Confirmar restauração.
-Restaurar os dados.
+Criar backup preventivo do banco atual.
+Restaurar os dados e executar migrações pendentes.
 Verificar integridade após a restauração.
-3.9.3. Exportação e importação
+
+3.9.3. Exportação e importação (Portabilidade JSON por conta)
 
 Permitir:
 
-Exportar dados em JSON.
-Importar dados de um arquivo JSON válido.
+Exportar exclusivamente os dados do usuário autenticado em JSON (versão 2.0, com leitura retrocompatível da versão 1.0).
+Importar dados de um arquivo JSON válido para a conta autenticada mediante confirmação da senha atual, substituindo apenas os dados do usuário e remapeando IDs para evitar colisões entre contas.
 Exportar relatórios em CSV.
 Exportar informações para Excel, quando suportado.
 Validar estrutura dos arquivos importados.
@@ -573,10 +572,10 @@ Antes de operações importantes de restauração ou migração.
 O usuário deverá poder configurar a frequência e o diretório de armazenamento, quando suportado pelo ambiente.
 
 Requisitos
-RF-063: O sistema deve permitir criar backups manuais.
-RF-064: O sistema deve permitir restaurar backups.
-RF-065: O sistema deve permitir exportar dados em JSON.
-RF-066: O sistema deve validar arquivos antes de importá-los.
+RF-063: O sistema deve permitir que administradores criem, listem e baixem backups físicos manuais do banco SQLite.
+RF-064: O sistema deve permitir que administradores restaurem backups físicos mediante confirmação da senha atual.
+RF-065: O sistema deve permitir que cada usuário exporte seus próprios dados em JSON com isolamento por conta.
+RF-066: O sistema deve validar arquivos JSON antes de importá-los, exigindo confirmação da senha atual do usuário e evitando colisões de identificadores entre contas.
 RF-067: O sistema deve permitir exportar relatórios em CSV.
 RF-068: O sistema deve informar a data do último backup.
 RF-069: O sistema deve permitir configurar backups automáticos.
@@ -584,20 +583,19 @@ RF-070: O sistema deve verificar a integridade dos dados após restauração.
 RF-071: O sistema deve identificar a versão do formato de backup.
 3.10. Configurações da aplicação
 
-Objetivo: permitir personalizar o comportamento da aplicação.
+Objetivo: permitir personalizar o comportamento individual da conta e as configurações globais do sistema.
 
 Funcionalidades
-Configuração de moeda.
-Configuração de formato de data.
-Configuração de preferências visuais.
-Configuração de backups.
-Configuração de diretório de backup.
+Configuração de moeda e taxa CDI anual por usuário (user_settings).
+Configuração de formato de data e preferências visuais por usuário.
+Configuração de origens permitidas na rede local e modo de cadastro (open ou admin_only) no sistema (system_settings, restrito a admin).
+Configuração de backups e diretório de backup.
 Configuração de provedores externos, quando disponíveis.
 Configuração de atualização de cotações.
-Gerenciamento de categorias.
+Gerenciamento de categorias financeiras próprias do usuário.
 Requisitos
-RF-072: O sistema deve disponibilizar configurações gerais.
-RF-073: O sistema deve permitir configurar preferências regionais.
+RF-072: O sistema deve disponibilizar configurações pessoais por usuário e configurações globais de sistema restritas a administradores.
+RF-073: O sistema deve permitir configurar preferências regionais e financeiras por usuário.
 RF-074: O sistema deve permitir configurar o comportamento de backups.
 RF-075: O sistema deve permitir configurar integrações externas opcionais.
 3.11. Administração operacional
@@ -607,19 +605,38 @@ Objetivo: permitir manutenção técnica da aplicação.
 Funcionalidades
 Consulta de logs.
 Monitoramento de erros.
-Gerenciamento do catálogo de ativos.
+Gerenciamento do catálogo de ativos do usuário.
 Monitoramento de provedores externos.
 Verificação de integridade do banco.
-Gerenciamento de categorias financeiras.
+Gerenciamento de categorias financeiras do usuário.
 Requisitos
 RF-076: O sistema deve disponibilizar informações operacionais.
 RF-077: O sistema deve registrar erros relevantes.
-RF-078: O sistema deve permitir gerenciar o catálogo de ativos.
+RF-078: O sistema deve permitir gerenciar o catálogo de ativos por usuário.
 RF-079: O sistema deve permitir verificar a integridade do banco de dados.
-4. Regras de negócio
-RN-001 — Utilização individual
+3.12. Autenticação, contas e controle de acesso
 
-A aplicação será desenvolvida inicialmente para um único usuário, sem necessidade de cadastro, autenticação ou gerenciamento de permissões entre usuários.
+Objetivo: garantir acesso autenticado, gestão de contas e isolamento estrito de dados entre usuários no mesmo banco local.
+
+Funcionalidades
+Login com nome de usuário ou e-mail e senha.
+Auto-cadastro de novas contas (/register) quando o modo de registro estiver configurado como aberto (open), atribuindo papel admin automaticamente caso seja o primeiro usuário do banco.
+Alteração de dados do perfil (nome e e-mail) e troca de senha com invalidação de sessões anteriores (token_version).
+Encerramento de sessão (logout) com limpeza de cache do navegador.
+Painel administrativo de usuários (/settings/users) restrito a administradores para criar, editar, ativar/desativar, redefinir senha, alterar papel (admin/member) e excluir contas.
+Bloqueio de auto-desativação, auto-exclusão e remoção/rebaixamento do último administrador ativo.
+Requisitos
+RF-080: O sistema deve autenticar usuários via senha com hash seguro (scrypt) e sessão em Cookie HttpOnly (com suporte opcional a Bearer token).
+RF-081: O sistema deve isolar estritamente todos os dados financeiros, cartões, investimentos, dividendos, snapshots e configurações por user_id.
+RF-082: O sistema deve permitir o auto-cadastro de usuários como member quando registration_mode for 'open', retornando erro de permissão quando definido como 'admin_only'.
+RF-083: O sistema deve permitir que usuários autenticados atualizem nome, e-mail e senha em Minha Conta.
+RF-084: O sistema deve invalidar sessões antigas quando a senha for alterada ou quando o administrador desativar a conta, alterar seu papel ou redefinir sua senha.
+RF-085: O sistema deve restringir o gerenciamento de usuários, configurações de sistema e backup/restauração física a contas com papel admin.
+RF-086: O sistema deve exigir confirmação da senha atual da conta autenticada em ações destrutivas (importação JSON, restauração física de backup e exclusão de conta).
+4. Regras de negócio
+RN-001 — Múltiplas contas e isolamento de dados
+
+A aplicação suportará múltiplas contas de usuários locais com papéis admin e member, mantendo isolamento lógico estrito por user_id em todos os módulos (finanças, cartões, investimentos, dividendos, snapshots e configurações pessoais), impedindo acesso cruzado entre contas.
 
 RN-002 — Armazenamento local
 
@@ -697,9 +714,9 @@ Transferências entre dinheiro disponível e investimentos não deverão ser con
 
 Dividendos deverão ser reconhecidos como rendimentos de investimentos sem duplicar o patrimônio quando o dinheiro recebido passar a compor o saldo disponível.
 
-RN-020 — Backup
+RN-020 — Backup e portabilidade por escopo
 
-O usuário deverá conseguir criar uma cópia completa dos seus dados e restaurá-la em uma instalação compatível da aplicação.
+Cada usuário deverá conseguir exportar e importar uma cópia completa dos seus próprios dados em JSON sem afetar outras contas. O backup e a restauração físicos do banco SQLite completo serão restritos a administradores (admin).
 
 RN-021 — Independência de serviços externos
 
@@ -786,10 +803,11 @@ aureon/
 A localização definitiva deverá ser definida na TechSpec de acordo com o ambiente de execução.
 
 5.5. Segurança dos dados locais
+As senhas de acesso devem ser armazenadas exclusivamente com hash criptográfico (scrypt) e jamais em texto puro ou versionadas no repositório Git.
 Os dados não deverão ser enviados a servidores externos sem necessidade e autorização.
 APIs externas deverão receber apenas os parâmetros necessários para consulta.
-O banco deverá possuir backups.
-O sistema deverá proteger os arquivos de dados contra sobrescritas acidentais.
+O banco deverá possuir backups físicos gerenciados por administradores e exportação JSON isolada por usuário.
+O sistema deverá proteger os arquivos de dados contra sobrescritas acidentais e exigir confirmação de senha em ações destrutivas.
 A aplicação deverá validar arquivos importados.
 A restauração deverá ocorrer de forma segura.
 A aplicação deverá tratar corretamente falhas de gravação e encerramentos inesperados.
@@ -865,14 +883,15 @@ RNF-026: Integrações externas deverão utilizar somente as informações estri
 8. Interface e experiência do usuário
 8.1. Navegação principal
 
-A estrutura inicial deverá contemplar:
+A estrutura de navegação deverá contemplar:
 
-Dashboard.
-Finanças.
-Investimentos.
-Dividendos.
-Relatórios.
-Configurações.
+Telas públicas de acesso: Login (/login) e Cadastro (/register, quando habilitado).
+Dashboard (/).
+Finanças (/finances).
+Cartões de Crédito e VR (/cards).
+Investimentos (/investments, /stocks e histórico de operações).
+Dividendos (/dividends).
+Configurações (/settings), Categorias (/settings/categories), Minha Conta (/settings/account) e Gerenciamento de Usuários (/settings/users, restrito a admin).
 8.2. Dashboard
 
 O dashboard deverá apresentar:
@@ -999,8 +1018,8 @@ O usuário conseguir gerar um backup.
 O usuário conseguir restaurar um backup válido.
 O banco passar nas verificações de integridade.
 11. Premissas e restrições
-A aplicação será utilizada inicialmente por uma única pessoa.
-Não haverá autenticação ou gerenciamento de usuários.
+A aplicação suportará múltiplos usuários locais no mesmo banco SQLite, com autenticação, controle de papéis (admin e member) e isolamento estrito de dados por user_id.
+Nenhuma senha, hash de senha ou chave secreta será versionada no repositório Git.
 O sistema será executado localmente.
 O SQLite será o banco principal.
 JSON será utilizado para exportação, importação e backups portáveis.

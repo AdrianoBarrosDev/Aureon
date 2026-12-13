@@ -1,6 +1,6 @@
 AUREON — TECHNICAL SPECIFICATION (TECHSPEC)
 
-Versão: 1.0 Status: Draft Produto: AUREON Tipo: Aplicação financeira pessoal local Arquitetura: Monólito modular Execução: Docker Compose Banco de dados: SQLite Público: Single-user Idioma inicial: Português (Brasil) Moeda padrão: BRL (Real brasileiro)
+Versão: 2.0 Status: Ativo Produto: AUREON Tipo: Aplicação financeira pessoal local Arquitetura: Monólito modular Execução: Docker Compose Banco de dados: SQLite Público: Multi-usuário (multi-tenant lógico local) Idioma inicial: Português (Brasil) Moeda padrão: BRL (Real brasileiro)
 
 1. VISÃO GERAL
 1.1. Objetivo técnico
@@ -14,9 +14,9 @@ A aplicação permitirá registrar rendimentos, despesas, investimentos, operaç
 O sistema será executado em um computador, podendo ser acessado por outros dispositivos conectados à mesma rede local, incluindo smartphones.
 
 1.2. Premissas arquiteturais
-Aplicação destinada inicialmente a um único usuário.
-Sem cadastro ou gerenciamento de usuários.
-Sem autenticação tradicional.
+Aplicação multi-usuário (multi-tenant lógico) em um único banco SQLite local, com isolamento estrito de dados por user_id.
+Autenticação por identificador (usuário ou e-mail) e senha (hash scrypt nativo via node:crypto), com sessão via JWT HS256 em Cookie HttpOnly (aureon_session) e suporte opcional a Bearer token.
+Controle de acesso baseado em papéis (admin e member), com auto-cadastro configurável (registration_mode: 'open' | 'admin_only').
 Execução local através de Docker Compose.
 Frontend web responsivo.
 Backend Node.js com Express.
@@ -118,7 +118,7 @@ ORM: Não utilizar.
 
 Justificativa
 
-O SQLite é adequado para uma aplicação local single-user, oferecendo:
+O SQLite é adequado para uma aplicação local multi-usuário com isolamento lógico por user_id, oferecendo:
 
 Banco baseado em arquivo.
 Baixa necessidade de infraestrutura.
@@ -220,7 +220,67 @@ Utilizar monorepo com npm Workspaces.
 
 Estrutura proposta:
 
-aureon/ | |-- apps/ | | | |-- web/ | | |-- src/ | | | |-- components/ | | | |-- features/ | | | | |-- dashboard/ | | | | |-- finance/ | | | | |-- investments/ | | | | |-- dividends/ | | | | |-- reports/ | | | | |-- settings/ | | | | | | | |-- hooks/ | | | |-- layouts/ | | | |-- services/ | | | |-- routes/ | | | |-- styles/ | | | |-- utils/ | | | | | |-- public/ | | |-- index.html | | |-- vite.config.ts | | |-- tsconfig.json | | |-- package.json | | | |-- api/ | |-- src/ | | |-- modules/ | | | |-- finance/ | | | |-- investments/ | | | |-- dividends/ | | | |-- portfolio/ | | | |-- dashboard/ | | | |-- reports/ | | | |-- backup/ | | | |-- settings/ | | | | | |-- database/ | | | |-- migrations/ | | | |-- schema/ | | | |-- connection.ts | | | | | |-- core/ | | | |-- financial-engine/ | | | |-- errors/ | | | |-- utils/ | | | | | |-- middlewares/ | | |-- config/ | | |-- app.ts | | |-- server.ts | | | |-- tests/ | |-- tsconfig.json | |-- package.json | |-- packages/ | |-- shared/ | |-- types/ | |-- schemas/ | |-- constants/ | |-- data/ |-- backups/ |-- logs/ |-- docs/ | |-- Dockerfile |-- docker-compose.yml |-- package.json |-- .env.example |-- .gitignore
+aureon/
+├── apps/
+│   ├── web/
+│   │   ├── src/
+│   │   │   ├── components/
+│   │   │   ├── features/
+│   │   │   │   ├── auth/
+│   │   │   │   ├── backup/
+│   │   │   │   ├── credit-cards/
+│   │   │   │   ├── dashboard/
+│   │   │   │   ├── dividends/
+│   │   │   │   ├── finance/
+│   │   │   │   └── investments/
+│   │   │   ├── hooks/
+│   │   │   ├── layouts/
+│   │   │   ├── services/
+│   │   │   ├── routes/
+│   │   │   ├── styles/
+│   │   │   └── utils/
+│   │   ├── public/
+│   │   ├── index.html
+│   │   ├── vite.config.ts
+│   │   ├── tsconfig.json
+│   │   └── package.json
+│   └── api/
+│       ├── src/
+│       │   ├── modules/
+│       │   │   ├── auth/
+│       │   │   ├── finance/
+│       │   │   ├── credit-cards/
+│       │   │   ├── investments/
+│       │   │   ├── dividends/
+│       │   │   ├── dashboard/
+│       │   │   ├── backup/
+│       │   │   └── settings/
+│       │   ├── database/
+│       │   │   ├── migrations/
+│       │   │   ├── local-migrations/ (ignorado pelo Git)
+│       │   │   ├── connection.ts
+│       │   │   └── migrator.ts
+│       │   ├── core/
+│       │   │   ├── financial-engine/
+│       │   │   └── errors/
+│       │   ├── middlewares/
+│       │   ├── config/
+│       │   ├── types/
+│       │   ├── app.ts
+│       │   └── server.ts
+│       ├── tsconfig.json
+│       └── package.json
+├── packages/
+│   └── shared/
+├── data/
+├── backups/
+├── logs/
+├── docs/
+├── Dockerfile
+├── docker-compose.yml
+├── package.json
+├── .env.example
+└── .gitignore
 
 A estrutura definitiva poderá evoluir conforme as necessidades, mantendo a separação entre frontend, backend e código compartilhado.
 
@@ -322,13 +382,15 @@ Validar cabeçalhos Host e Origin.
 Restringir métodos HTTP.
 Configurar limites de requisição.
 Recomendar firewall para restringir dispositivos autorizados.
-Proteção de acesso
+Proteção de acesso e sessão
 
-Embora a aplicação seja single-user, o acesso pela rede local deverá possuir uma proteção simples.
+A aplicação utiliza autenticação multi-usuário real com senha (hash `scrypt` via `node:crypto` + comparação `timingSafeEqual`) e emissão de JWT HS256 em Cookie `HttpOnly` (`aureon_session`, `SameSite=Lax`, `Path=/`), além de suporte opcional a `Authorization: Bearer <token>`.
 
-A TechSpec deverá prever um mecanismo de autorização local, como PIN ou token de acesso configurado pelo usuário, sem introduzir um sistema completo de cadastro e autenticação.
+Para compatibilidade com acesso HTTP na rede local (`http://192.168.x.x:3002`) e HTTPS atrás de proxy reverso, a flag `COOKIE_SECURE` suporta `'auto'` (padrão: define `Secure` quando `req.secure` ou `X-Forwarded-Proto: https`), `'true'` ou `'false'`.
 
-Operações sensíveis, especialmente restauração e exclusão de dados, deverão exigir proteção adicional.
+O middleware `originValidator` consulta `system_settings` (`allowed_origins`) e, quando a origem é permitida, envia `Access-Control-Allow-Credentials: true` e `Access-Control-Allow-Headers: Content-Type, Authorization`.
+
+Operações sensíveis e destrutivas (importação JSON, restauração física de backup e exclusão de conta) exigem confirmação explícita da senha atual da conta autenticada (`requirePasswordConfirmation` validando `body.currentPassword`), além de limitação de taxa (`authRateLimiter` e `sensitiveRateLimiter`).
 
 5.7. Frontend em produção
 
@@ -358,13 +420,54 @@ Deverão existir constraints para garantir integridade.
 As operações financeiras deverão utilizar transações.
 
 6.2. Entidades principais
+users
+
+Contas de usuários locais e controle de sessão/papel.
+
+Campos principais:
+
+id
+name
+username (COLLATE NOCASE UNIQUE)
+email (COLLATE NOCASE UNIQUE, nullable)
+password_hash (scrypt)
+role ('admin' | 'member')
+is_active
+token_version (invalidação de sessões antigas)
+last_login_at
+created_at
+updated_at
+
+system_settings
+
+Configurações globais da instância (como `allowed_origins`, `registration_mode` e `auth_jwt_secret` gerado automaticamente quando `AUTH_JWT_SECRET` não é definido no ambiente).
+
+Campos:
+
+key (PK)
+value
+updated_at
+
+user_settings
+
+Preferências individuais por usuário (`app_currency`, `cdi_annual_rate`).
+
+Campos:
+
+user_id (FK -> users.id ON DELETE CASCADE)
+key
+value
+updated_at
+PRIMARY KEY (user_id, key)
+
 assets
 
-Cadastro de ativos financeiros.
+Cadastro de ativos financeiros por usuário, com unicidade `UNIQUE(user_id, ticker)`.
 
 Campos conceituais:
 
 id
+user_id
 ticker
 name
 asset_type
@@ -401,14 +504,17 @@ created_at
 updated_at
 investment_positions
 
-Posições consolidadas, caso necessário para otimização de consultas.
+Posições consolidadas por usuário e ativo, com unicidade `UNIQUE(user_id, asset_id)`.
 
 Campos:
 
 id
+user_id
 asset_id
 quantity
-average_price
+average_price_cents
+total_cost_cents
+realized_pnl_cents
 updated_at
 
 A posição deverá ser derivada das operações registradas e não poderá substituir o histórico original.
@@ -445,15 +551,31 @@ recurrence
 notes
 created_at
 updated_at
+credit_cards e credit_card_invoices
+
+Cartões de crédito e vale-refeição (VR) e respectivas faturas mensais, escopados por `user_id`.
+
+recurring_rules e recurring_exclusions
+
+Regras de recorrência financeira e exceções mensais, escopadas por `user_id`.
+
+fixed_income_investments
+
+Aplicações de renda fixa (CDB, LCI/LCA, Tesouro, outros), escopadas por `user_id`.
+
 financial_categories
 
-Categorias financeiras.
+Categorias financeiras por usuário (`user_id`, `is_default`, `fallback_key` em `'income_other' | 'expense_other'`).
 
 Campos:
 
 id
+user_id
 name
 category_type
+color
+is_default
+fallback_key
 created_at
 dividends
 
@@ -490,25 +612,19 @@ reference_id
 created_at
 patrimonial_snapshots
 
-Histórico patrimonial.
+Histórico patrimonial por usuário, com unicidade `UNIQUE(user_id, reference_date)`.
 
 Campos:
 
 id
+user_id
 reference_date
-cash_balance
-investment_value
-total_patrimony
+cash_balance_cents
+investment_value_cents
+total_patrimony_cents
+total_invested_cents
+unrealized_pnl_cents
 created_at
-settings
-
-Configurações gerais.
-
-Campos:
-
-id
-setting_key
-setting_value
 updated_at
 6.3. Regras de modelagem
 Utilizar foreign keys.
@@ -526,13 +642,13 @@ A estrutura apresentada é conceitual. O schema definitivo deverá ser elaborado
 
 6.4. Migrações
 
-As alterações estruturais deverão ser realizadas por migrations SQL.
+As alterações estruturais deverão ser realizadas por migrations SQL versionadas em `apps/api/src/database/migrations/` (ex.: `001_initial_schema.sql` ... `016_multi_user_accounts.sql`).
 
-Exemplo:
+As migrations versionadas no Git contêm apenas DDL e metadados estruturais não sensíveis (nenhuma senha, hash ou segredo é commitado).
 
-001_initial_schema.sql 002_create_finance_tables.sql 003_create_investment_tables.sql 004_create_dividend_tables.sql
+Adicionalmente, o `migrator.ts` suporta um diretório local privado opcional (`LOCAL_MIGRATIONS_DIR` ou `apps/api/src/database/local-migrations/`, ambos ignorados pelo `.gitignore`), registrando eventuais scripts locais em `_migrations` com prefixo `local:` (executados após as migrations públicas e ignorados silenciosamente quando ausentes).
 
-O sistema deverá registrar quais migrations foram executadas.
+O sistema deverá registrar quais migrations foram executadas em `_migrations`.
 
 Não realizar alterações estruturais diretamente no banco sem migration.
 
@@ -643,8 +759,34 @@ Formato de comunicação:
 
 JSON.
 
-8.2. Endpoints conceituais
-Dashboard
+8.2. Endpoints principais
+Autenticação (/api/v1/auth)
+
+GET /api/v1/auth/status (público — retorna authenticated, user, registrationMode)
+
+POST /api/v1/auth/login (público, com authRateLimiter)
+
+POST /api/v1/auth/register (público, com authRateLimiter; habilitado quando registration_mode === 'open')
+
+POST /api/v1/auth/logout
+
+GET /api/v1/auth/me (requer requireAuth)
+
+PATCH /api/v1/auth/me (requer requireAuth)
+
+POST /api/v1/auth/change-password (requer requireAuth — incrementa token_version)
+
+Usuários — Administração (/api/v1/users — requer requireAuth + requireAdmin)
+
+GET /api/v1/users
+
+POST /api/v1/users
+
+PATCH /api/v1/users/:id
+
+DELETE /api/v1/users/:id (exige currentPassword do admin)
+
+Dashboard (requer requireAuth)
 
 GET /api/v1/dashboard
 
@@ -720,23 +862,29 @@ GET /api/v1/reports/finance
 
 GET /api/v1/reports/dividends
 
-Backup
+Backup (requer requireAuth; endpoints físicos restritos a requireAdmin)
 
-POST /api/v1/backup
+POST /api/v1/backup (admin)
 
-GET /api/v1/backup
+GET /api/v1/backup (admin)
 
-POST /api/v1/backup/restore
+GET /api/v1/backup/:filename/download (admin)
 
-GET /api/v1/backup/export
+POST /api/v1/backup/restore (admin + sensitiveRateLimiter + requirePasswordConfirmation)
 
-POST /api/v1/backup/import
+GET /api/v1/backup/export (portabilidade JSON do usuário autenticado)
 
-Configurações
+POST /api/v1/backup/import (portabilidade JSON do usuário autenticado + sensitiveRateLimiter + requirePasswordConfirmation)
 
-GET /api/v1/settings
+Configurações (requer requireAuth)
 
-PUT /api/v1/settings
+GET /api/v1/settings (preferências do usuário autenticado)
+
+PUT /api/v1/settings (preferências do usuário autenticado)
+
+GET /api/v1/settings/system (admin — allowedOrigins, registrationMode)
+
+PUT /api/v1/settings/system (admin — allowedOrigins, registrationMode)
 
 8.3. Validação
 
@@ -773,28 +921,28 @@ Erros possíveis.
 
 Garantir a segurança e portabilidade das informações financeiras.
 
-9.2. Backup SQLite
+9.2. Backup SQLite (Administradores)
 
-O sistema deverá permitir criar backups completos do banco.
+O sistema deverá permitir criar, listar, baixar e restaurar backups físicos completos do banco, restrito a usuários com papel `admin` (já que o arquivo `aureon.db` contém os dados de todas as contas).
 
 A estratégia deverá utilizar mecanismo consistente de backup do SQLite.
 
 Não copiar diretamente apenas o arquivo principal enquanto o banco estiver em uso, pois o WAL pode conter alterações ainda não consolidadas.
 
-9.3. Backup JSON
+9.3. Portabilidade JSON por Usuário
 
-O sistema deverá permitir exportar todos os dados em JSON.
+O sistema deverá permitir que qualquer usuário autenticado exporte e importe exclusivamente os seus próprios dados em JSON (`version: '2.0'`, mantendo leitura retrocompatível da `'1.0'`).
 
 O arquivo deverá conter:
 
-Versão do formato.
-Data de exportação.
-Dados financeiros.
-Investimentos.
-Operações.
-Dividendos.
-Configurações.
-Metadados necessários para restauração.
+Versão do formato (`2.0` ou `1.0`).
+Data de exportação e versão da aplicação.
+Categorias, cartões de crédito/VR, faturas, regras e exclusões de recorrência, receitas, despesas, movimentações de caixa, ativos, cotações, operações de investimento, posições, dividendos, renda fixa, snapshots patrimoniais e preferências do usuário (`userSettings`).
+
+Na importação JSON (`importForUser`):
+- Exigir confirmação da senha atual (`currentPassword`).
+- Remover apenas os registros do `user_id` autenticado em ordem reversa de chaves estrangeiras.
+- Gerar novos UUIDs e remapear todas as referências internas (`idMap`) antes da inserção para impedir colisões de chave primária com dados de outras contas no mesmo banco.
 9.4. Restauração
 
 Antes de restaurar:
@@ -810,8 +958,10 @@ Validar integridade após a restauração.
 A restauração deverá ser uma operação atômica sempre que possível.
 
 9.5. Segurança
-Não sobrescrever o banco atual sem confirmação.
-Validar arquivos importados.
+Exigir papel admin e confirmação de senha atual (`currentPassword`) para restauração física do banco SQLite.
+Exigir confirmação de senha atual (`currentPassword`) para importação JSON de conta.
+Não sobrescrever o banco atual sem confirmação explícita e backup preventivo.
+Validar arquivos importados com Zod (`jsonExportSchema`).
 Evitar path traversal.
 Limitar tamanho de arquivos.
 Não executar conteúdo arbitrário importado.
@@ -855,14 +1005,15 @@ O usuário deverá conseguir atualizar manualmente os valores.
 11. INTERFACE E EXPERIÊNCIA DO USUÁRIO
 11.1. Navegação
 
-A navegação principal deverá conter:
+A navegação deverá contemplar:
 
-Dashboard.
-Finanças.
-Investimentos.
-Dividendos.
-Relatórios.
-Configurações.
+Rotas públicas: Login (/login) e Cadastro (/register).
+Dashboard (/).
+Finanças (/finances).
+Cartões de Crédito e VR (/cards).
+Investimentos (/investments, /stocks e histórico de operações).
+Dividendos (/dividends).
+Configurações e Backup (/settings), Categorias (/settings/categories), Minha Conta (/settings/account) e Gerenciar Usuários (/settings/users, restrito a admin).
 11.2. Dashboard
 
 O dashboard deverá apresentar:
@@ -979,21 +1130,22 @@ Não considerar uma funcionalidade concluída sem seus testes correspondentes.
 13. SEGURANÇA
 13.1. Segurança da aplicação
 Utilizar Helmet.
-Validar entradas.
-Utilizar prepared statements.
+Validar entradas com Zod.
+Utilizar prepared statements e isolamento estrito `WHERE user_id = ?` em todas as queries de domínio (retornando `404` em acessos cruzados entre contas para evitar IDOR).
+Autenticar requisições protegidas com `requireAuth` (JWT HS256 em Cookie `HttpOnly` ou `Bearer` token) e validar `is_active` e `token_version` no banco.
+Restringir rotas administrativas com `requireAdmin`.
+Exigir confirmação de senha (`requirePasswordConfirmation`) em operações destrutivas.
 Tratar erros sem expor informações internas.
 Restringir métodos HTTP.
-Configurar limites de requisições.
-Validar origem das requisições.
-Proteger operações sensíveis.
-Não expor o banco diretamente.
+Configurar limites de requisições (`generalRateLimiter`, `authRateLimiter`, `sensitiveRateLimiter`).
+Validar origem das requisições (`originValidator`).
+Não expor o banco diretamente nem versionar credenciais/chaves no Git.
 13.2. Segurança de rede
 Não expor publicamente por padrão.
-Permitir acesso pela rede local mediante configuração.
+Permitir acesso pela rede local mediante configuração (`system_settings.allowed_origins` + `COOKIE_SECURE=auto`).
 Restringir o acesso por firewall quando possível.
-Implementar mecanismo de autorização local.
 Validar Host e Origin.
-Proteger contra CSRF quando aplicável.
+Configurar `Access-Control-Allow-Credentials: true` apenas para origens permitidas e `SameSite=Lax` no cookie de sessão.
 13.3. Dados
 Armazenar dados localmente.
 Não enviar informações financeiras desnecessárias a serviços externos.
@@ -1216,12 +1368,12 @@ RESULTADO ESPERADO
 
 Construir uma aplicação financeira pessoal local, modular, responsiva e confiável.
 
-O AUREON deverá permitir que um único usuário controle suas finanças, acompanhe investimentos, visualize lucros e prejuízos, monitore dividendos e compreenda a evolução do seu patrimônio.
+O AUREON deverá permitir que múltiplos usuários em uma mesma instalação local controlem suas finanças de forma isolada, acompanhem investimentos, visualizem lucros e prejuízos, monitorem dividendos e compreendam a evolução do seu patrimônio.
 
 A aplicação deverá ser executada por Docker Compose, utilizando Node.js, Express, React, TypeScript e SQLite.
 
-Os dados deverão permanecer armazenados localmente, com mecanismos de backup e restauração.
+Os dados deverão permanecer armazenados localmente, com mecanismos de backup físico (para administradores) e portabilidade JSON por conta.
 
-A arquitetura deverá priorizar simplicidade, integridade financeira, facilidade de manutenção e possibilidade de evolução futura.
+A arquitetura deverá priorizar simplicidade, integridade financeira, isolamento entre contas, facilidade de manutenção e possibilidade de evolução futura.
 
-FIM DA TECHSPEC — AUREON v1.0
+FIM DA TECHSPEC — AUREON v2.0

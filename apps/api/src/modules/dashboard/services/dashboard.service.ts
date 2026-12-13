@@ -120,19 +120,22 @@ export class DashboardService {
     }
   }
 
-  getSummary(referenceDate: string = new Date().toISOString().slice(0, 10)): DashboardSummaryResponse {
+  getSummary(
+    userId: string,
+    referenceDate: string = new Date().toISOString().slice(0, 10),
+  ): DashboardSummaryResponse {
     const year = Number(referenceDate.slice(0, 4));
     const month = Number(referenceDate.slice(5, 7));
 
-    const financeSummary = this.financeService.getSummary(year, month, referenceDate);
-    const portfolio = this.investmentService.getPortfolio();
-    const fixedIncome = this.fixedIncomeService.list(referenceDate);
+    const financeSummary = this.financeService.getSummary(userId, year, month, referenceDate);
+    const portfolio = this.investmentService.getPortfolio(userId);
+    const fixedIncome = this.fixedIncomeService.list(userId, referenceDate);
     const lastDayPrevMonth = new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10);
-    const fixedIncomePrevMonth = this.fixedIncomeService.list(lastDayPrevMonth);
+    const fixedIncomePrevMonth = this.fixedIncomeService.list(userId, lastDayPrevMonth);
     const fixedIncomeMonthYieldCents =
       fixedIncome.summary.total_current_value_cents -
       fixedIncomePrevMonth.summary.total_current_value_cents;
-    const dividendsUpcoming = this.dividendService.getUpcoming(referenceDate, year);
+    const dividendsUpcoming = this.dividendService.getUpcoming(userId, referenceDate, year);
 
     const cashBalanceCents = financeSummary.available_cash.available_cash_cents;
     const investmentValueCents =
@@ -145,7 +148,7 @@ export class DashboardService {
     const consolidated = consolidateTotalPatrimony(cashBalanceCents, investmentValueCents);
 
     // Persiste/atualiza o snapshot do dia de referência
-    this.snapshotRepo.upsert({
+    this.snapshotRepo.upsert(userId, {
       reference_date: referenceDate,
       cash_balance_cents: consolidated.cash_balance_cents,
       investment_value_cents: consolidated.investment_value_cents,
@@ -249,32 +252,33 @@ export class DashboardService {
   }
 
   getEvolution(
+    userId: string,
     period: DashboardPeriod = '6m',
     referenceDate: string = new Date().toISOString().slice(0, 10),
   ): DashboardEvolutionResponse {
     const rawStartDate = this.computeStartDate(period, referenceDate);
 
     const allIncomes = this.incomeRepo
-      .findAll()
+      .findAll(userId)
       .filter((inc) => inc.received_date <= referenceDate);
     const allPaidExpenses = this.expenseRepo
-      .findAll()
+      .findAll(userId)
       .filter((exp) => exp.payment_status === 'paid' && exp.expense_date <= referenceDate);
-    const allCashTx = this.cashTxRepo.findByPeriod(undefined, referenceDate);
+    const allCashTx = this.cashTxRepo.findByPeriod(userId, undefined, referenceDate);
     const deposits = allCashTx.filter((t) => t.transaction_type === 'investment_deposit');
     const withdrawals = allCashTx.filter((t) => t.transaction_type === 'investment_withdrawal');
-    const allInvTx = this.invTxRepo.findAll({ endDate: referenceDate });
+    const allInvTx = this.invTxRepo.findAll(userId, { endDate: referenceDate });
     const allFixedIncome = this.fixedIncomeRepo
-      .findAll()
+      .findAll(userId)
       .filter((fi) => fi.application_date <= referenceDate);
-    const cdiRate = this.fixedIncomeService.getCdiAnnualRate();
+    const cdiRate = this.fixedIncomeService.getCdiAnnualRate(userId);
 
     // Busca todas as cotações até referenceDate agrupadas por ativo
     const assetIds = Array.from(new Set(allInvTx.map((t) => t.asset_id)));
     const pricesByAsset = new Map<string, Array<{ reference_date: string; price_cents: number }>>();
     for (const assetId of assetIds) {
       const history = this.assetPriceRepo
-        .findHistoryByAssetId(assetId)
+        .findHistoryByAssetId(userId, assetId)
         .filter((p) => p.reference_date <= referenceDate)
         .map((p) => ({ reference_date: p.reference_date, price_cents: p.price_cents }))
         .sort((a, b) => a.reference_date.localeCompare(b.reference_date));
@@ -422,12 +426,13 @@ export class DashboardService {
   }
 
   getUpcomingEvents(
+    userId: string,
     referenceDate: string = new Date().toISOString().slice(0, 10),
     days: number = 30,
   ): DashboardEventsResponse {
     const windowEndDate = addDaysIso(referenceDate, days);
 
-    const upcomingDividendsRaw = this.dividendService.getUpcoming(referenceDate).dividends;
+    const upcomingDividendsRaw = this.dividendService.getUpcoming(userId, referenceDate).dividends;
     const upcomingDividends: UpcomingDividendEvent[] = upcomingDividendsRaw
       .filter((d) => d.payment_date >= referenceDate && d.payment_date <= windowEndDate)
       .map((d) => ({
@@ -442,10 +447,16 @@ export class DashboardService {
         payment_status: d.payment_status,
       }));
 
-    const categories = this.categoryRepo.findAll();
+    const categories = this.categoryRepo.findAll(userId);
     const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
 
-    const pendingExpenses = this.expenseRepo.findByPeriod(undefined, undefined, undefined, 'pending');
+    const pendingExpenses = this.expenseRepo.findByPeriod(
+      userId,
+      undefined,
+      undefined,
+      undefined,
+      'pending',
+    );
     const upcomingExpenses: UpcomingExpenseEvent[] = pendingExpenses
       .filter((exp) => {
         const dueDate = exp.due_date ?? exp.expense_date;

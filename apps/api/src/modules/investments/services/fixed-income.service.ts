@@ -40,20 +40,23 @@ export class FixedIncomeService {
     this.cashTxRepo = new CashTransactionRepository(db);
   }
 
-  getCdiAnnualRate(): number {
-    const raw = this.repo.getSetting('cdi_annual_rate');
+  getCdiAnnualRate(userId: string): number {
+    const raw = this.repo.getSetting(userId, 'cdi_annual_rate');
     const parsed = raw ? Number(raw) : DEFAULT_CDI_RATE;
     return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_CDI_RATE;
   }
 
-  updateSettings(cdiAnnualRate: number): { cdi_annual_rate: number } {
-    this.repo.setSetting('cdi_annual_rate', String(cdiAnnualRate));
+  updateSettings(userId: string, cdiAnnualRate: number): { cdi_annual_rate: number } {
+    this.repo.setSetting(userId, 'cdi_annual_rate', String(cdiAnnualRate));
     return { cdi_annual_rate: cdiAnnualRate };
   }
 
-  list(referenceDate: string = new Date().toISOString().slice(0, 10)): FixedIncomeListResponse {
-    const cdiAnnualRate = this.getCdiAnnualRate();
-    const rows = this.repo.findAll();
+  list(
+    userId: string,
+    referenceDate: string = new Date().toISOString().slice(0, 10),
+  ): FixedIncomeListResponse {
+    const cdiAnnualRate = this.getCdiAnnualRate(userId);
+    const rows = this.repo.findAll(userId);
 
     let totalPrincipal = 0;
     let totalCurrent = 0;
@@ -94,11 +97,14 @@ export class FixedIncomeService {
     };
   }
 
-  create(dto: CreateFixedIncomeDTO & { record_cash_transaction?: boolean }): FixedIncomeInvestment {
+  create(
+    userId: string,
+    dto: CreateFixedIncomeDTO & { record_cash_transaction?: boolean },
+  ): FixedIncomeInvestment {
     return runTransaction(() => {
-      const created = this.repo.create(dto);
+      const created = this.repo.create(userId, dto);
       if (dto.record_cash_transaction !== false) {
-        this.cashTxRepo.create({
+        this.cashTxRepo.create(userId, {
           transaction_type: 'investment_deposit',
           amount_cents: created.principal_cents,
           transaction_date: created.application_date,
@@ -112,10 +118,11 @@ export class FixedIncomeService {
   }
 
   redeem(
+    userId: string,
     id: string,
     dto: { yield_cents: number; redeem_date?: string },
   ): { redeemed: boolean; total_amount_cents: number } {
-    const existing = this.repo.findById(id);
+    const existing = this.repo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Investimento de renda fixa não encontrado', 'FIXED_INCOME_NOT_FOUND');
     }
@@ -128,7 +135,7 @@ export class FixedIncomeService {
     const redeemDate = dto.redeem_date || new Date().toISOString().slice(0, 10);
 
     runTransaction(() => {
-      this.cashTxRepo.create({
+      this.cashTxRepo.create(userId, {
         transaction_type: 'investment_withdrawal',
         amount_cents: totalAmountCents,
         transaction_date: redeemDate,
@@ -136,21 +143,21 @@ export class FixedIncomeService {
         reference_type: 'investment',
         reference_id: existing.id,
       });
-      this.repo.delete(id);
+      this.repo.delete(userId, id);
     }, this.db);
 
     return { redeemed: true, total_amount_cents: totalAmountCents };
   }
 
-  delete(id: string): { deleted: boolean } {
-    const existing = this.repo.findById(id);
+  delete(userId: string, id: string): { deleted: boolean } {
+    const existing = this.repo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Investimento de renda fixa não encontrado', 'FIXED_INCOME_NOT_FOUND');
     }
 
     runTransaction(() => {
-      this.cashTxRepo.deleteByReference('investment', id);
-      this.repo.delete(id);
+      this.cashTxRepo.deleteByReference(userId, 'investment', id);
+      this.repo.delete(userId, id);
     }, this.db);
 
     return { deleted: true };

@@ -26,21 +26,45 @@ export class ApiClientError extends Error {
   }
 }
 
+const SESSION_EXPIRED_CODES = new Set(['AUTH_REQUIRED', 'INVALID_SESSION']);
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
+    credentials: init?.credentials ?? 'include',
     headers: {
       'Content-Type': 'application/json',
       ...init?.headers,
     },
   });
 
-  const body = (await response.json()) as ApiSuccessResponse<T> | ApiErrorResponse;
+  let body: ApiSuccessResponse<T> | ApiErrorResponse | null = null;
+  try {
+    body = (await response.json()) as ApiSuccessResponse<T> | ApiErrorResponse;
+  } catch {
+    body = null;
+  }
 
-  if (!response.ok || !body.success) {
-    const errorPayload = !body.success
-      ? body.error
-      : { code: 'HTTP_ERROR', message: response.statusText };
+  if (!response.ok || !body || !body.success) {
+    const errorPayload =
+      body && !body.success
+        ? body.error
+        : { code: 'HTTP_ERROR', message: response.statusText || 'Erro na requisição.' };
+
+    if (
+      response.status === 401 &&
+      SESSION_EXPIRED_CODES.has(errorPayload.code) &&
+      unauthorizedHandler
+    ) {
+      unauthorizedHandler();
+    }
+
     throw new ApiClientError(
       response.status,
       errorPayload.code,
@@ -60,5 +84,11 @@ export const apiClient = {
     apiRequest<T>(path, { method: 'PUT', body: JSON.stringify(data) }),
   patch: <T>(path: string, data: unknown) =>
     apiRequest<T>(path, { method: 'PATCH', body: JSON.stringify(data) }),
-  delete: <T>(path: string) => apiRequest<T>(path, { method: 'DELETE' }),
+  delete: <T>(path: string, data?: unknown) =>
+    apiRequest<T>(
+      path,
+      data !== undefined
+        ? { method: 'DELETE', body: JSON.stringify(data) }
+        : { method: 'DELETE' },
+    ),
 };

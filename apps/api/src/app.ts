@@ -7,16 +7,18 @@ import { env } from './config/env.js';
 import { AppError } from './core/errors/app-error.js';
 import { checkDatabaseIntegrity } from './database/connection.js';
 import { errorHandler } from './middlewares/error-handler.js';
+import { requireAuth } from './middlewares/auth.middleware.js';
 import { originValidator } from './middlewares/origin-validator.js';
 import { generalRateLimiter } from './middlewares/rate-limiter.js';
 import { requestLogger } from './middlewares/request-logger.js';
+import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createUsersRouter } from './modules/auth/users.routes.js';
 import { createBackupRouter } from './modules/backup/routes/backup.routes.js';
 import { createCreditCardsRouter } from './modules/credit-cards/routes/credit-card.routes.js';
 import { createDashboardRouter } from './modules/dashboard/routes/dashboard.routes.js';
 import { createDividendsRouter } from './modules/dividends/routes/dividend.routes.js';
 import { createFinanceRouter } from './modules/finance/routes/finance.routes.js';
 import { createInvestmentsRouter } from './modules/investments/routes/investment.routes.js';
-import { createAuthRouter } from './modules/settings/routes/auth.routes.js';
 import { createSettingsRouter } from './modules/settings/routes/settings.routes.js';
 import { sendError, sendSuccess } from './utils/response.js';
 
@@ -88,13 +90,14 @@ export function createApp(options?: CreateAppOptions): Application {
   });
 
   apiV1.use('/auth', createAuthRouter());
-  apiV1.use('/settings', createSettingsRouter());
-  apiV1.use('/finance', createFinanceRouter());
-  apiV1.use('/credit-cards', createCreditCardsRouter());
-  apiV1.use('/investments', createInvestmentsRouter());
-  apiV1.use('/dividends', createDividendsRouter());
-  apiV1.use('/dashboard', createDashboardRouter());
-  apiV1.use('/backup', createBackupRouter());
+  apiV1.use('/users', requireAuth, createUsersRouter());
+  apiV1.use('/settings', requireAuth, createSettingsRouter());
+  apiV1.use('/finance', requireAuth, createFinanceRouter());
+  apiV1.use('/credit-cards', requireAuth, createCreditCardsRouter());
+  apiV1.use('/investments', requireAuth, createInvestmentsRouter());
+  apiV1.use('/dividends', requireAuth, createDividendsRouter());
+  apiV1.use('/dashboard', requireAuth, createDashboardRouter());
+  apiV1.use('/backup', requireAuth, createBackupRouter());
 
   app.use('/api/v1', apiV1);
 

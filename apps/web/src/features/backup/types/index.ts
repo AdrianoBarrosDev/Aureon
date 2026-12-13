@@ -23,6 +23,10 @@ export interface RestoreResult {
 export interface JsonImportResult {
   imported: {
     categories: number;
+    creditCards: number;
+    creditCardInvoices: number;
+    recurringRules: number;
+    recurringExclusions: number;
     incomes: number;
     expenses: number;
     cashTransactions: number;
@@ -31,7 +35,9 @@ export interface JsonImportResult {
     investmentTransactions: number;
     investmentPositions: number;
     dividends: number;
+    fixedIncomeInvestments: number;
     patrimonialSnapshots: number;
+    userSettings: number;
   };
   importedAt: string;
 }
@@ -42,6 +48,8 @@ export interface JsonExportPreview {
   appVersion: string;
   counts: {
     categories: number;
+    creditCards: number;
+    recurringRules: number;
     incomes: number;
     expenses: number;
     cashTransactions: number;
@@ -49,5 +57,7 @@ export interface JsonExportPreview {
     assetPrices: number;
     investmentTransactions: number;
     dividends: number;
+    fixedIncomeInvestments: number;
+    patrimonialSnapshots: number;
   };
 }

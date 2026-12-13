@@ -47,6 +47,7 @@ export interface DividendFilterOptions {
 const SELECT_DIVIDEND_WITH_ASSET = `
   SELECT
     d.id,
+    d.user_id,
     d.asset_id,
     d.event_type,
     d.amount_per_unit_cents,
@@ -64,15 +65,15 @@ const SELECT_DIVIDEND_WITH_ASSET = `
     a.name AS asset_name,
     a.asset_type
   FROM dividends d
-  INNER JOIN assets a ON a.id = d.asset_id
+  INNER JOIN assets a ON a.id = d.asset_id AND a.user_id = d.user_id
 `;
 
 export class DividendRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  findAll(filters: DividendFilterOptions = {}): DividendWithAsset[] {
-    const conditions: string[] = [];
-    const params: (string | number)[] = [];
+  findAll(userId: string, filters: DividendFilterOptions = {}): DividendWithAsset[] {
+    const conditions: string[] = ['d.user_id = ?'];
+    const params: (string | number)[] = [userId];
 
     if (filters.assetId) {
       conditions.push('d.asset_id = ?');
@@ -99,77 +100,80 @@ export class DividendRepository {
       params.push(filters.endDate);
     }
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const stmt = this.db.prepare(`
       ${SELECT_DIVIDEND_WITH_ASSET}
-      ${whereClause}
+      WHERE ${conditions.join(' AND ')}
       ORDER BY d.payment_date DESC, d.created_at DESC
     `);
 
     return stmt.all(...params) as unknown as DividendWithAsset[];
   }
 
-  findById(id: string): DividendWithAsset | null {
+  findById(userId: string, id: string): DividendWithAsset | null {
     const stmt = this.db.prepare(`
       ${SELECT_DIVIDEND_WITH_ASSET}
-      WHERE d.id = ?
+      WHERE d.id = ? AND d.user_id = ?
     `);
-    const result = stmt.get(id) as unknown as DividendWithAsset | undefined;
+    const result = stmt.get(id, userId) as unknown as DividendWithAsset | undefined;
     return result ?? null;
   }
 
-  findUpcoming(currentDate: string): DividendWithAsset[] {
+  findUpcoming(userId: string, currentDate: string): DividendWithAsset[] {
     const stmt = this.db.prepare(`
       ${SELECT_DIVIDEND_WITH_ASSET}
-      WHERE d.payment_status IN ('announced', 'pending')
+      WHERE d.user_id = ?
+        AND d.payment_status IN ('announced', 'pending')
         AND d.payment_date >= ?
       ORDER BY d.payment_date ASC, d.created_at ASC
     `);
-    return stmt.all(currentDate) as unknown as DividendWithAsset[];
+    return stmt.all(userId, currentDate) as unknown as DividendWithAsset[];
   }
 
-  findHistory(year?: number): DividendWithAsset[] {
+  findHistory(userId: string, year?: number): DividendWithAsset[] {
     if (year) {
       const stmt = this.db.prepare(`
         ${SELECT_DIVIDEND_WITH_ASSET}
-        WHERE d.payment_status = 'paid'
+        WHERE d.user_id = ?
+          AND d.payment_status = 'paid'
           AND d.payment_date LIKE ? || '%'
         ORDER BY d.payment_date DESC, d.created_at DESC
       `);
-      return stmt.all(String(year)) as unknown as DividendWithAsset[];
+      return stmt.all(userId, String(year)) as unknown as DividendWithAsset[];
     }
 
     const stmt = this.db.prepare(`
       ${SELECT_DIVIDEND_WITH_ASSET}
-      WHERE d.payment_status = 'paid'
+      WHERE d.user_id = ?
+        AND d.payment_status = 'paid'
       ORDER BY d.payment_date DESC, d.created_at DESC
     `);
-    return stmt.all() as unknown as DividendWithAsset[];
+    return stmt.all(userId) as unknown as DividendWithAsset[];
   }
 
-  findByAsset(assetId: string): DividendWithAsset[] {
+  findByAsset(userId: string, assetId: string): DividendWithAsset[] {
     const stmt = this.db.prepare(`
       ${SELECT_DIVIDEND_WITH_ASSET}
-      WHERE d.asset_id = ?
+      WHERE d.user_id = ? AND d.asset_id = ?
       ORDER BY d.payment_date DESC, d.created_at DESC
     `);
-    return stmt.all(assetId) as unknown as DividendWithAsset[];
+    return stmt.all(userId, assetId) as unknown as DividendWithAsset[];
   }
 
-  create(dto: CreateDividendRepoDTO): DividendWithAsset {
+  create(userId: string, dto: CreateDividendRepoDTO): DividendWithAsset {
     const id = dto.id ?? randomUUID();
 
     const stmt = this.db.prepare(`
       INSERT INTO dividends (
-        id, asset_id, event_type, amount_per_unit_cents, quantity_reference,
+        id, user_id, asset_id, event_type, amount_per_unit_cents, quantity_reference,
         total_amount_cents, announcement_date, com_date, ex_date, payment_date,
         payment_status, notes
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     stmt.run(
       id,
+      userId,
       dto.asset_id,
       dto.event_type,
       dto.amount_per_unit_cents,
@@ -183,14 +187,14 @@ export class DividendRepository {
       dto.notes ?? null,
     );
 
-    const created = this.findById(id);
+    const created = this.findById(userId, id);
     if (!created) {
       throw new Error(`Falha ao recuperar provento recém-criado com id ${id}`);
     }
     return created;
   }
 
-  update(id: string, dto: UpdateDividendRepoDTO): DividendWithAsset | null {
+  update(userId: string, id: string, dto: UpdateDividendRepoDTO): DividendWithAsset | null {
     const fields: string[] = [];
     const params: (string | number | null)[] = [];
 
@@ -240,23 +244,24 @@ export class DividendRepository {
     }
 
     if (fields.length === 0) {
-      return this.findById(id);
+      return this.findById(userId, id);
     }
 
     fields.push("updated_at = datetime('now')");
-    params.push(id);
+    params.push(id, userId);
 
     const stmt = this.db.prepare(`
       UPDATE dividends
       SET ${fields.join(', ')}
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
     stmt.run(...params);
 
-    return this.findById(id);
+    return this.findById(userId, id);
   }
 
   updateStatus(
+    userId: string,
     id: string,
     status: DividendPaymentStatus,
     paymentDate?: string,
@@ -265,27 +270,27 @@ export class DividendRepository {
       const stmt = this.db.prepare(`
         UPDATE dividends
         SET payment_status = ?, payment_date = ?, updated_at = datetime('now')
-        WHERE id = ?
+        WHERE id = ? AND user_id = ?
       `);
-      stmt.run(status, paymentDate, id);
+      stmt.run(status, paymentDate, id, userId);
     } else {
       const stmt = this.db.prepare(`
         UPDATE dividends
         SET payment_status = ?, updated_at = datetime('now')
-        WHERE id = ?
+        WHERE id = ? AND user_id = ?
       `);
-      stmt.run(status, id);
+      stmt.run(status, id, userId);
     }
 
-    return this.findById(id);
+    return this.findById(userId, id);
   }
 
-  delete(id: string): boolean {
+  delete(userId: string, id: string): boolean {
     const stmt = this.db.prepare(`
       DELETE FROM dividends
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
-    const info = stmt.run(id) as { changes?: number };
+    const info = stmt.run(id, userId) as { changes?: number };
     return (info.changes ?? 0) > 0;
   }
 }

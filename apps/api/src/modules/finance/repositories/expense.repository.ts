@@ -44,41 +44,79 @@ export interface ExpenseFilterOptions {
   paymentStatus?: PaymentStatus;
 }
 
+const EXPENSE_SELECT_COLUMNS = `id, user_id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+             recurrence_rule_id, occurrence_month, notes,
+             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at`;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 export class ExpenseRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  findAll(): Expense[] {
-    const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
-             recurrence_rule_id, occurrence_month, notes,
-             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
-      FROM expenses
-      ORDER BY expense_date DESC, created_at DESC
-    `);
-    return stmt.all() as unknown as Expense[];
+  findAll(userId: string): Expense[];
+  /** @deprecated Legacy overload until DashboardService migrates to userId in Task 5 */
+  findAll(): Expense[];
+  findAll(userId?: string): Expense[] {
+    const stmt = userId
+      ? this.db.prepare(`
+        SELECT ${EXPENSE_SELECT_COLUMNS}
+        FROM expenses
+        WHERE user_id = ?
+        ORDER BY expense_date DESC, created_at DESC
+      `)
+      : this.db.prepare(`
+        SELECT ${EXPENSE_SELECT_COLUMNS}
+        FROM expenses
+        ORDER BY expense_date DESC, created_at DESC
+      `);
+    return (userId ? stmt.all(userId) : stmt.all()) as unknown as Expense[];
   }
 
-  findById(id: string): Expense | null {
+  findById(userId: string, id: string): Expense | null {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
-             recurrence_rule_id, occurrence_month, notes,
-             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
+      SELECT ${EXPENSE_SELECT_COLUMNS}
       FROM expenses
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
-    const result = stmt.get(id) as unknown as Expense | undefined;
+    const result = stmt.get(id, userId) as unknown as Expense | undefined;
     return result ?? null;
   }
 
+  findByPeriod(
+    userId: string,
+    startDate?: string,
+    endDate?: string,
+    categoryId?: string,
+    paymentStatus?: PaymentStatus,
+  ): Expense[];
+  /** @deprecated Legacy overload until DashboardService migrates to userId in Task 5 */
   findByPeriod(
     startDate?: string,
     endDate?: string,
     categoryId?: string,
     paymentStatus?: PaymentStatus,
+  ): Expense[];
+  findByPeriod(
+    arg1?: string,
+    arg2?: string,
+    arg3?: string,
+    arg4?: string | PaymentStatus,
+    arg5?: PaymentStatus,
   ): Expense[] {
+    const hasUserId = typeof arg1 === 'string' && !ISO_DATE_RE.test(arg1);
+    const userId = hasUserId ? arg1 : undefined;
+    const startDate = hasUserId ? arg2 : arg1;
+    const endDate = hasUserId ? arg3 : arg2;
+    const categoryId = hasUserId ? arg4 : arg3;
+    const paymentStatus = hasUserId ? arg5 : (arg4 as PaymentStatus | undefined);
+
     const conditions: string[] = [];
     const params: (string | number)[] = [];
 
+    if (userId) {
+      conditions.push('user_id = ?');
+      params.push(userId);
+    }
     if (startDate) {
       conditions.push('expense_date >= ?');
       params.push(startDate);
@@ -98,9 +136,7 @@ export class ExpenseRepository {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const query = `
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
-             recurrence_rule_id, occurrence_month, notes,
-             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
+      SELECT ${EXPENSE_SELECT_COLUMNS}
       FROM expenses
       ${whereClause}
       ORDER BY expense_date DESC, created_at DESC
@@ -111,13 +147,14 @@ export class ExpenseRepository {
   }
 
   sumByPeriod(
+    userId: string,
     startDate?: string,
     endDate?: string,
     categoryId?: string,
     paymentStatus?: PaymentStatus,
   ): number {
-    const conditions: string[] = [];
-    const params: (string | number)[] = [];
+    const conditions: string[] = ['user_id = ?'];
+    const params: (string | number)[] = [userId];
 
     if (startDate) {
       conditions.push('expense_date >= ?');
@@ -136,11 +173,10 @@ export class ExpenseRepository {
       params.push(paymentStatus);
     }
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const query = `
       SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
       FROM expenses
-      ${whereClause}
+      WHERE ${conditions.join(' AND ')}
     `;
 
     const stmt = this.db.prepare(query);
@@ -148,7 +184,7 @@ export class ExpenseRepository {
     return result?.total_cents ?? 0;
   }
 
-  create(dto: CreateExpenseDTO): Expense {
+  create(userId: string, dto: CreateExpenseDTO): Expense {
     const id = dto.id ?? randomUUID();
     const dueDate = dto.due_date ?? null;
     const paymentStatus = dto.payment_status ?? 'paid';
@@ -157,14 +193,15 @@ export class ExpenseRepository {
 
     const stmt = this.db.prepare(`
       INSERT INTO expenses (
-        id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
+        id, user_id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
         recurrence_rule_id, occurrence_month, notes,
         credit_card_id, invoice_month, installment_group_id, installment_number, installment_total
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       id,
+      userId,
       dto.category_id,
       dto.description,
       dto.amount_cents,
@@ -182,15 +219,15 @@ export class ExpenseRepository {
       dto.installment_total ?? null,
     );
 
-    const created = this.findById(id);
+    const created = this.findById(userId, id);
     if (!created) {
       throw new Error(`Falha ao recuperar despesa recém-criada com id ${id}`);
     }
     return created;
   }
 
-  update(id: string, dto: UpdateExpenseDTO): Expense | null {
-    const existing = this.findById(id);
+  update(userId: string, id: string, dto: UpdateExpenseDTO): Expense | null {
+    const existing = this.findById(userId, id);
     if (!existing) {
       return null;
     }
@@ -212,7 +249,7 @@ export class ExpenseRepository {
       UPDATE expenses
       SET category_id = ?, description = ?, amount_cents = ?, expense_date = ?, due_date = ?, payment_status = ?, recurrence = ?, notes = ?,
           credit_card_id = ?, invoice_month = ?, updated_at = datetime('now')
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
     stmt.run(
       category_id,
@@ -226,30 +263,39 @@ export class ExpenseRepository {
       credit_card_id,
       invoice_month,
       id,
+      userId,
     );
 
-    return this.findById(id);
+    return this.findById(userId, id);
   }
 
-  findExistingRuleIdsForMonth(occurrenceMonth: string): Set<string> {
+  findExistingRuleIdsForMonth(userId: string, occurrenceMonth: string): Set<string> {
     const stmt = this.db.prepare(`
       SELECT recurrence_rule_id
       FROM expenses
-      WHERE recurrence_rule_id IS NOT NULL AND occurrence_month = ?
+      WHERE user_id = ? AND recurrence_rule_id IS NOT NULL AND occurrence_month = ?
     `);
-    const rows = stmt.all(occurrenceMonth) as Array<{ recurrence_rule_id: string }>;
+    const rows = stmt.all(userId, occurrenceMonth) as Array<{ recurrence_rule_id: string }>;
     return new Set(rows.map((r) => r.recurrence_rule_id));
   }
 
-  findByMonthWithRule(occurrenceMonth: string): Map<string, Expense> {
-    const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
-             recurrence_rule_id, occurrence_month, notes,
-             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
-      FROM expenses
-      WHERE recurrence_rule_id IS NOT NULL AND occurrence_month = ?
-    `);
-    const rows = stmt.all(occurrenceMonth) as unknown as Expense[];
+  findByMonthWithRule(userId: string, occurrenceMonth: string): Map<string, Expense>;
+  /** @deprecated Legacy overload until CreditCardService migrates to userId in Task 4 */
+  findByMonthWithRule(occurrenceMonth: string): Map<string, Expense>;
+  findByMonthWithRule(arg1: string, arg2?: string): Map<string, Expense> {
+    const stmt =
+      arg2 !== undefined
+        ? this.db.prepare(`
+          SELECT ${EXPENSE_SELECT_COLUMNS}
+          FROM expenses
+          WHERE user_id = ? AND recurrence_rule_id IS NOT NULL AND occurrence_month = ?
+        `)
+        : this.db.prepare(`
+          SELECT ${EXPENSE_SELECT_COLUMNS}
+          FROM expenses
+          WHERE recurrence_rule_id IS NOT NULL AND occurrence_month = ?
+        `);
+    const rows = (arg2 !== undefined ? stmt.all(arg1, arg2) : stmt.all(arg1)) as unknown as Expense[];
     const map = new Map<string, Expense>();
     for (const row of rows) {
       if (row.recurrence_rule_id) {
@@ -259,29 +305,27 @@ export class ExpenseRepository {
     return map;
   }
 
-  findByRuleId(ruleId: string): Expense[] {
+  findByRuleId(userId: string, ruleId: string): Expense[] {
     const stmt = this.db.prepare(`
-      SELECT id, category_id, description, amount_cents, expense_date, due_date, payment_status, recurrence,
-             recurrence_rule_id, occurrence_month, notes,
-             credit_card_id, invoice_month, installment_group_id, installment_number, installment_total, created_at, updated_at
+      SELECT ${EXPENSE_SELECT_COLUMNS}
       FROM expenses
-      WHERE recurrence_rule_id = ?
+      WHERE user_id = ? AND recurrence_rule_id = ?
     `);
-    return stmt.all(ruleId) as unknown as Expense[];
+    return stmt.all(userId, ruleId) as unknown as Expense[];
   }
 
-  deleteByRuleId(ruleId: string): number {
-    const stmt = this.db.prepare(`DELETE FROM expenses WHERE recurrence_rule_id = ?`);
-    const info = stmt.run(ruleId) as { changes?: number };
+  deleteByRuleId(userId: string, ruleId: string): number {
+    const stmt = this.db.prepare(`DELETE FROM expenses WHERE user_id = ? AND recurrence_rule_id = ?`);
+    const info = stmt.run(userId, ruleId) as { changes?: number };
     return info.changes ?? 0;
   }
 
-  delete(id: string): boolean {
+  delete(userId: string, id: string): boolean {
     const stmt = this.db.prepare(`
       DELETE FROM expenses
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
-    const info = stmt.run(id) as { changes?: number };
+    const info = stmt.run(id, userId) as { changes?: number };
     return (info.changes ?? 0) > 0;
   }
 }

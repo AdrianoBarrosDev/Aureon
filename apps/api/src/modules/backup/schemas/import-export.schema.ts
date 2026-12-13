@@ -5,7 +5,59 @@ const categorySchema = z.object({
   name: z.string().min(1),
   category_type: z.enum(['income', 'expense']),
   color: z.string().nullable().optional().default(null),
+  is_default: z.number().int().min(0).max(1).optional().default(0),
+  fallback_key: z.enum(['income_other', 'expense_other']).nullable().optional().default(null),
   created_at: z.string().min(1),
+});
+
+const creditCardSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  brand: z.enum(['visa', 'mastercard', 'elo', 'amex', 'other', 'vr']),
+  last_four: z.string().min(1),
+  limit_cents: z.number().int().positive(),
+  initial_balance_cents: z.number().int().min(0).optional().default(0),
+  closing_day: z.number().int().min(1).max(31).nullable().optional().default(null),
+  due_day: z.number().int().min(1).max(31).nullable().optional().default(null),
+  recharge_day: z.number().int().min(1).max(31).nullable().optional().default(null),
+  color: z.string().nullable().optional().default('#133C2E'),
+  created_at: z.string().min(1),
+  updated_at: z.string().min(1),
+});
+
+const creditCardInvoiceSchema = z.object({
+  id: z.string().min(1),
+  credit_card_id: z.string().min(1),
+  competence_month: z.string().min(1),
+  closing_date: z.string().min(1),
+  due_date: z.string().min(1),
+  status: z.enum(['open', 'paid']),
+  paid_at: z.string().nullable().optional().default(null),
+  paid_amount_cents: z.number().int().nullable().optional().default(null),
+  created_at: z.string().min(1),
+  updated_at: z.string().min(1),
+});
+
+const recurringRuleSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['income', 'expense']),
+  description: z.string().min(1),
+  amount_cents: z.number().int().positive(),
+  category_id: z.string().min(1),
+  notes: z.string().nullable().optional().default(null),
+  frequency: z.enum(['monthly', 'yearly']),
+  day_of_month: z.number().int().min(1).max(31),
+  start_date: z.string().min(1),
+  end_date: z.string().nullable().optional().default(null),
+  is_active: z.number().int().min(0).max(1).optional().default(1),
+  credit_card_id: z.string().nullable().optional().default(null),
+  created_at: z.string().min(1),
+  updated_at: z.string().min(1),
+});
+
+const recurringExclusionSchema = z.object({
+  rule_id: z.string().min(1),
+  occurrence_month: z.string().min(1),
 });
 
 const incomeSchema = z.object({
@@ -15,6 +67,9 @@ const incomeSchema = z.object({
   amount_cents: z.number().int().positive(),
   received_date: z.string().min(1),
   recurrence: z.enum(['none', 'monthly', 'yearly']).nullable().optional().default('none'),
+  recurrence_rule_id: z.string().nullable().optional().default(null),
+  occurrence_month: z.string().nullable().optional().default(null),
+  credit_card_id: z.string().nullable().optional().default(null),
   notes: z.string().nullable().optional().default(null),
   created_at: z.string().min(1),
   updated_at: z.string().min(1),
@@ -29,6 +84,13 @@ const expenseSchema = z.object({
   due_date: z.string().nullable().optional().default(null),
   payment_status: z.enum(['pending', 'paid']),
   recurrence: z.enum(['none', 'monthly', 'yearly']).nullable().optional().default('none'),
+  recurrence_rule_id: z.string().nullable().optional().default(null),
+  occurrence_month: z.string().nullable().optional().default(null),
+  credit_card_id: z.string().nullable().optional().default(null),
+  invoice_month: z.string().nullable().optional().default(null),
+  installment_group_id: z.string().nullable().optional().default(null),
+  installment_number: z.number().int().positive().nullable().optional().default(null),
+  installment_total: z.number().int().positive().nullable().optional().default(null),
   notes: z.string().nullable().optional().default(null),
   created_at: z.string().min(1),
   updated_at: z.string().min(1),
@@ -108,6 +170,22 @@ const dividendSchema = z.object({
   updated_at: z.string().min(1),
 });
 
+const fixedIncomeInvestmentSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  institution: z.string().nullable().optional().default(null),
+  product_type: z.enum(['cdb', 'lci_lca', 'tesouro', 'other']),
+  indexer: z.enum(['cdi', 'selic', 'ipca', 'prefixado']),
+  rate_value: z.number().positive(),
+  principal_cents: z.number().int().positive(),
+  application_date: z.string().min(1),
+  maturity_date: z.string().nullable().optional().default(null),
+  notes: z.string().nullable().optional().default(null),
+  status: z.enum(['active', 'redeemed']).optional().default('active'),
+  created_at: z.string().min(1),
+  updated_at: z.string().min(1),
+});
+
 const patrimonialSnapshotSchema = z.object({
   id: z.string().min(1),
   reference_date: z.string().min(1),
@@ -121,11 +199,15 @@ const patrimonialSnapshotSchema = z.object({
 });
 
 export const jsonExportSchema = z.object({
-  version: z.literal('1.0'),
+  version: z.enum(['1.0', '2.0']),
   exportDate: z.string().min(1),
   appVersion: z.string().min(1),
   data: z.object({
     categories: z.array(categorySchema),
+    creditCards: z.array(creditCardSchema).optional().default([]),
+    creditCardInvoices: z.array(creditCardInvoiceSchema).optional().default([]),
+    recurringRules: z.array(recurringRuleSchema).optional().default([]),
+    recurringExclusions: z.array(recurringExclusionSchema).optional().default([]),
     incomes: z.array(incomeSchema),
     expenses: z.array(expenseSchema),
     cashTransactions: z.array(cashTransactionSchema),
@@ -134,7 +216,9 @@ export const jsonExportSchema = z.object({
     investmentTransactions: z.array(investmentTransactionSchema),
     investmentPositions: z.array(investmentPositionSchema).optional().default([]),
     dividends: z.array(dividendSchema),
+    fixedIncomeInvestments: z.array(fixedIncomeInvestmentSchema).optional().default([]),
     patrimonialSnapshots: z.array(patrimonialSnapshotSchema).optional().default([]),
+    userSettings: z.record(z.string()).optional().default({}),
     settings: z.record(z.unknown()).optional().default({}),
   }),
 });

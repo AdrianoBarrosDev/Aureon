@@ -1,5 +1,6 @@
 export interface PatrimonialSnapshot {
   id: string;
+  user_id?: string | null;
   reference_date: string;
   cash_balance_cents: number;
   investment_value_cents: number;

@@ -6,6 +6,7 @@ export type InvestmentTransactionType = 'buy' | 'sell';
 
 export interface Asset {
   id: string;
+  user_id?: string | null;
   ticker: string;
   name: string;
   asset_type: AssetType;
@@ -25,6 +26,7 @@ export interface AssetPrice {
 
 export interface InvestmentTransaction {
   id: string;
+  user_id?: string | null;
   asset_id: string;
   transaction_type: InvestmentTransactionType;
   quantity: number;
@@ -44,6 +46,7 @@ export interface InvestmentTransactionWithAsset extends InvestmentTransaction {
 
 export interface InvestmentPosition {
   id: string;
+  user_id?: string | null;
   asset_id: string;
   quantity: number;
   average_price_cents: number;

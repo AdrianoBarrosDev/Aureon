@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
@@ -8,15 +8,19 @@ import {
   Coins,
   CreditCard,
   LayoutDashboard,
+  LogOut,
   Menu,
   Settings,
+  Shield,
   TrendingUp,
+  User,
   Wallet,
   X,
 } from 'lucide-react';
 import Decimal from 'decimal.js';
 import styled from 'styled-components';
 import { formatCurrency } from '@aureon/shared';
+import { useAuth } from '../features/auth/hooks/useAuth';
 import {
   useCreditCardAlerts,
   useCreditCardMutations,
@@ -40,7 +44,12 @@ const Shell = styled.div`
 `;
 
 const Sidebar = styled.aside<{ $open: boolean }>`
+  position: fixed;
+  inset: 0 auto 0 0;
   width: 240px;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 30;
   flex-shrink: 0;
   background-color: ${({ theme }) => theme.colors.sidebarBg};
   padding: ${({ theme }) => theme.spacing.lg} ${({ theme }) => theme.spacing.md};
@@ -49,8 +58,6 @@ const Sidebar = styled.aside<{ $open: boolean }>`
   gap: ${({ theme }) => theme.spacing.lg};
 
   @media (max-width: 1023px) {
-    position: fixed;
-    inset: 0 auto 0 0;
     z-index: 40;
     border-right: 1px solid ${({ theme }) => theme.colors.border};
     transform: translateX(${({ $open }) => ($open ? '0' : '-100%')});
@@ -59,6 +66,7 @@ const Sidebar = styled.aside<{ $open: boolean }>`
 `;
 
 const Brand = styled.div`
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -79,12 +87,16 @@ const BrandDot = styled.span`
 `;
 
 const NavList = styled.nav`
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
 `;
 
 const StyledNavLink = styled(NavLink)`
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -112,6 +124,10 @@ const MainArea = styled.div`
   display: flex;
   flex-direction: column;
   min-width: 0;
+
+  @media (min-width: 1024px) {
+    margin-left: 240px;
+  }
 `;
 
 const TopBar = styled.header`
@@ -313,6 +329,148 @@ const Content = styled.main`
   }
 `;
 
+const SidebarProfileCard = styled.div`
+  margin-top: auto;
+  flex-shrink: 0;
+  padding: 12px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background-color: ${({ theme }) => theme.colors.surface};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+`;
+
+const ProfileHeader = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+`;
+
+const ProfileNameRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+`;
+
+const ProfileName = styled.strong`
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.colors.textPrimary};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const ProfileUsername = styled.span`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const AdminBadge = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  background-color: ${({ theme }) => theme.colors.accentSoft};
+  color: ${({ theme }) => theme.colors.primary};
+  font-size: 0.6875rem;
+  font-weight: 700;
+  flex-shrink: 0;
+`;
+
+const ProfileActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+`;
+
+const ProfileLink = styled(Link)`
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  color: ${({ theme }) => theme.colors.textPrimary};
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+
+  &:hover {
+    border-color: ${({ theme }) => theme.colors.primary};
+  }
+`;
+
+const LogoutButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background-color: transparent;
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  color: ${({ theme }) => theme.colors.expense};
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    background-color: ${({ theme }) => theme.colors.expenseSoft};
+    border-color: ${({ theme }) => theme.colors.expense};
+  }
+`;
+
+const MobileHeaderActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+`;
+
+const MobileHeaderActionLink = styled(Link)`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surface};
+  color: ${({ theme }) => theme.colors.textSecondary};
+  text-decoration: none;
+
+  &:hover {
+    color: ${({ theme }) => theme.colors.textPrimary};
+  }
+`;
+
+const MobileLogoutButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surface};
+  color: ${({ theme }) => theme.colors.expense};
+  cursor: pointer;
+
+  &:hover {
+    background-color: ${({ theme }) => theme.colors.expenseSoft};
+  }
+`;
+
 function formatBrlFromCents(cents: number): string {
   return formatCurrency(new Decimal(cents).div(100).toNumber());
 }
@@ -321,10 +479,17 @@ export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
   const alertsQuery = useCreditCardAlerts();
   const { payInvoice } = useCreditCardMutations();
   const alerts = alertsQuery.data ?? [];
+
+  const handleLogout = async () => {
+    setSidebarOpen(false);
+    await logout();
+    void navigate('/login', { replace: true });
+  };
 
   const renderBell = () => (
     <BellWrapper>
@@ -434,6 +599,34 @@ export function AppLayout() {
             </StyledNavLink>
           ))}
         </NavList>
+
+        {user && (
+          <SidebarProfileCard>
+            <ProfileHeader>
+              <ProfileNameRow>
+                <ProfileName title={user.name}>{user.name}</ProfileName>
+                {user.role === 'admin' && (
+                  <AdminBadge>
+                    <Shield size={11} />
+                    Admin
+                  </AdminBadge>
+                )}
+              </ProfileNameRow>
+              <ProfileUsername title={`@${user.username}`}>@{user.username}</ProfileUsername>
+            </ProfileHeader>
+
+            <ProfileActions>
+              <ProfileLink to="/settings/account" onClick={() => setSidebarOpen(false)}>
+                <User size={13} />
+                <span>Minha Conta</span>
+              </ProfileLink>
+              <LogoutButton type="button" onClick={() => void handleLogout()}>
+                <LogOut size={13} />
+                <span>Sair</span>
+              </LogoutButton>
+            </ProfileActions>
+          </SidebarProfileCard>
+        )}
       </Sidebar>
 
       <MainArea>
@@ -445,7 +638,24 @@ export function AppLayout() {
             AUREON
             <BrandDot />
           </Brand>
-          {renderBell()}
+          <MobileHeaderActions>
+            {renderBell()}
+            <MobileHeaderActionLink
+              to="/settings/account"
+              aria-label="Minha Conta"
+              title="Minha Conta"
+            >
+              <User size={17} />
+            </MobileHeaderActionLink>
+            <MobileLogoutButton
+              type="button"
+              aria-label="Sair"
+              title="Sair"
+              onClick={() => void handleLogout()}
+            >
+              <LogOut size={17} />
+            </MobileLogoutButton>
+          </MobileHeaderActions>
         </MobileHeader>
 
         <TopBar>{renderBell()}</TopBar>

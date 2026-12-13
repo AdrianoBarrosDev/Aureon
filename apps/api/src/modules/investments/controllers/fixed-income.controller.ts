@@ -33,12 +33,21 @@ const redeemFixedIncomeSchema = z.object({
     .optional(),
 });
 
+function requireUserId(req: Request): string {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw AppError.unauthorized('Autenticação necessária', 'AUTH_REQUIRED');
+  }
+  return userId;
+}
+
 export class FixedIncomeController {
   constructor(private readonly service: FixedIncomeService = new FixedIncomeService()) {}
 
-  list = (_req: Request, res: Response, next: NextFunction): void => {
+  list = (req: Request, res: Response, next: NextFunction): void => {
     try {
-      const data = this.service.list();
+      const userId = requireUserId(req);
+      const data = this.service.list(userId);
       sendSuccess(res, data);
     } catch (error) {
       next(error);
@@ -47,8 +56,9 @@ export class FixedIncomeController {
 
   create = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = createFixedIncomeSchema.parse(req.body);
-      const created = this.service.create(payload);
+      const created = this.service.create(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
@@ -57,12 +67,13 @@ export class FixedIncomeController {
 
   redeem = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = req.params.id;
       if (!id || typeof id !== 'string') {
         throw AppError.badRequest('ID obrigatório', 'INVALID_ID');
       }
       const payload = redeemFixedIncomeSchema.parse(req.body);
-      const result = this.service.redeem(id, payload);
+      const result = this.service.redeem(userId, id, payload);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -71,20 +82,22 @@ export class FixedIncomeController {
 
   delete = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = req.params.id;
       if (!id || typeof id !== 'string') {
         throw AppError.badRequest('ID obrigatório', 'INVALID_ID');
       }
-      const result = this.service.delete(id);
+      const result = this.service.delete(userId, id);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
     }
   };
 
-  getSettings = (_req: Request, res: Response, next: NextFunction): void => {
+  getSettings = (req: Request, res: Response, next: NextFunction): void => {
     try {
-      sendSuccess(res, { cdi_annual_rate: this.service.getCdiAnnualRate() });
+      const userId = requireUserId(req);
+      sendSuccess(res, { cdi_annual_rate: this.service.getCdiAnnualRate(userId) });
     } catch (error) {
       next(error);
     }
@@ -92,8 +105,9 @@ export class FixedIncomeController {
 
   updateSettings = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = updateSettingsSchema.parse(req.body);
-      const updated = this.service.updateSettings(payload.cdi_annual_rate);
+      const updated = this.service.updateSettings(userId, payload.cdi_annual_rate);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);

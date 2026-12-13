@@ -1,0 +1,31 @@
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import styled from 'styled-components';
+import { LoadingState } from '../../../components/common/LoadingState';
+import { useAuth } from '../hooks/useAuth';
+
+const FullPageLoader = styled.div`
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: ${({ theme }) => theme.colors.background};
+`;
+
+export function ProtectedRoute() {
+  const { status, user } = useAuth();
+  const location = useLocation();
+
+  if (status === 'loading') {
+    return (
+      <FullPageLoader>
+        <LoadingState message="Verificando sessão..." />
+      </FullPageLoader>
+    );
+  }
+
+  if (status !== 'authenticated' || !user) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  return <Outlet />;
+}

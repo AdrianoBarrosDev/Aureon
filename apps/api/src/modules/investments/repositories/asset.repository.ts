@@ -22,12 +22,15 @@ export interface AssetFilterOptions {
   search?: string;
 }
 
+const ASSET_SELECT_COLUMNS =
+  'id, user_id, ticker, name, asset_type, description, created_at, updated_at';
+
 export class AssetRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  findAll(filters: AssetFilterOptions = {}): Asset[] {
-    const conditions: string[] = [];
-    const params: string[] = [];
+  findAll(userId: string, filters: AssetFilterOptions = {}): Asset[] {
+    const conditions: string[] = ['user_id = ?'];
+    const params: string[] = [userId];
 
     if (filters.assetType) {
       conditions.push('asset_type = ?');
@@ -40,53 +43,52 @@ export class AssetRepository {
       params.push(pattern, pattern);
     }
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const stmt = this.db.prepare(`
-      SELECT id, ticker, name, asset_type, description, created_at, updated_at
+      SELECT ${ASSET_SELECT_COLUMNS}
       FROM assets
-      ${whereClause}
+      WHERE ${conditions.join(' AND ')}
       ORDER BY ticker ASC
     `);
     return stmt.all(...params) as unknown as Asset[];
   }
 
-  findById(id: string): Asset | null {
+  findById(userId: string, id: string): Asset | null {
     const stmt = this.db.prepare(`
-      SELECT id, ticker, name, asset_type, description, created_at, updated_at
+      SELECT ${ASSET_SELECT_COLUMNS}
       FROM assets
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
-    const result = stmt.get(id) as unknown as Asset | undefined;
+    const result = stmt.get(id, userId) as unknown as Asset | undefined;
     return result ?? null;
   }
 
-  findByTicker(ticker: string): Asset | null {
+  findByTicker(userId: string, ticker: string): Asset | null {
     const stmt = this.db.prepare(`
-      SELECT id, ticker, name, asset_type, description, created_at, updated_at
+      SELECT ${ASSET_SELECT_COLUMNS}
       FROM assets
-      WHERE UPPER(ticker) = UPPER(?)
+      WHERE user_id = ? AND UPPER(ticker) = UPPER(?)
     `);
-    const result = stmt.get(ticker) as unknown as Asset | undefined;
+    const result = stmt.get(userId, ticker) as unknown as Asset | undefined;
     return result ?? null;
   }
 
-  create(dto: CreateAssetDTO): Asset {
+  create(userId: string, dto: CreateAssetDTO): Asset {
     const id = dto.id ?? randomUUID();
     const stmt = this.db.prepare(`
-      INSERT INTO assets (id, ticker, name, asset_type, description)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO assets (id, user_id, ticker, name, asset_type, description)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
-    stmt.run(id, dto.ticker.toUpperCase(), dto.name, dto.asset_type, dto.description ?? null);
+    stmt.run(id, userId, dto.ticker.toUpperCase(), dto.name, dto.asset_type, dto.description ?? null);
 
-    const created = this.findById(id);
+    const created = this.findById(userId, id);
     if (!created) {
       throw new Error(`Falha ao recuperar ativo recém-criado com id ${id}`);
     }
     return created;
   }
 
-  update(id: string, dto: UpdateAssetDTO): Asset | null {
-    const existing = this.findById(id);
+  update(userId: string, id: string, dto: UpdateAssetDTO): Asset | null {
+    const existing = this.findById(userId, id);
     if (!existing) return null;
 
     const ticker = dto.ticker !== undefined ? dto.ticker.toUpperCase() : existing.ticker;
@@ -97,19 +99,19 @@ export class AssetRepository {
     const stmt = this.db.prepare(`
       UPDATE assets
       SET ticker = ?, name = ?, asset_type = ?, description = ?, updated_at = datetime('now')
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
-    stmt.run(ticker, name, assetType, description, id);
+    stmt.run(ticker, name, assetType, description, id, userId);
 
-    return this.findById(id);
+    return this.findById(userId, id);
   }
 
-  delete(id: string): boolean {
+  delete(userId: string, id: string): boolean {
     const stmt = this.db.prepare(`
       DELETE FROM assets
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
-    const info = stmt.run(id) as { changes?: number };
+    const info = stmt.run(id, userId) as { changes?: number };
     return (info.changes ?? 0) > 0;
   }
 }

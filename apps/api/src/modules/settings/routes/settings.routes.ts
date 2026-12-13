@@ -1,15 +1,16 @@
 import { Router } from 'express';
-import { requireLocalPin } from '../../../middlewares/local-auth.js';
-import { pinRateLimiter } from '../../../middlewares/rate-limiter.js';
+import { requireAdmin, requireAuth } from '../../../middlewares/auth.middleware.js';
 import { SettingsController } from '../controllers/settings.controller.js';
 
 export function createSettingsRouter(controller = new SettingsController()): Router {
   const router = Router();
 
-  router.get('/', controller.getSettings);
-  router.put('/', requireLocalPin, controller.updateSettings);
-  router.post('/pin', pinRateLimiter, controller.setPin);
-  router.delete('/pin', pinRateLimiter, requireLocalPin, controller.removePin);
+  router.use(requireAuth);
+
+  router.get('/', controller.getUserSettings);
+  router.put('/', controller.updateUserSettings);
+  router.get('/system', requireAdmin, controller.getSystemSettings);
+  router.put('/system', requireAdmin, controller.updateSystemSettings);
 
   return router;
 }

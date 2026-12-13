@@ -9,6 +9,7 @@ export type { DividendEventType, DividendPaymentStatus, PassiveIncomeAggregation
 
 export interface Dividend {
   id: string;
+  user_id?: string | null;
   asset_id: string;
   event_type: DividendEventType;
   amount_per_unit_cents: number;

@@ -3,11 +3,16 @@ export type RecurrenceType = 'none' | 'monthly' | 'yearly';
 export type PaymentStatus = 'pending' | 'paid';
 export type DeleteRecurrenceScope = 'single' | 'future' | 'all';
 
+export type FallbackCategoryKey = 'income_other' | 'expense_other';
+
 export interface FinancialCategory {
   id: string;
   name: string;
   category_type: CategoryType;
   color: string | null;
+  is_default?: number;
+  fallback_key?: FallbackCategoryKey | null;
+  is_protected?: boolean;
   created_at: string;
 }
 

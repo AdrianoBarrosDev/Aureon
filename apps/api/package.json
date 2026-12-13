@@ -6,7 +6,7 @@
   "main": "./dist/server.js",
   "types": "./dist/server.d.ts",
   "scripts": {
-    "build": "tsc --build && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync('dist/database/migrations',{recursive:true});for(const f of fs.readdirSync('src/database/migrations'))if(f.endsWith('.sql'))fs.copyFileSync(p.join('src/database/migrations',f),p.join('dist/database/migrations',f));\"",
+    "build": "tsc --build && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync('dist/database/migrations',{recursive:true});for(const f of fs.readdirSync('src/database/migrations'))if(f.endsWith('.sql'))fs.copyFileSync(p.join('src/database/migrations',f),p.join('dist/database/migrations',f));if(fs.existsSync('src/database/local-migrations')){fs.mkdirSync('dist/database/local-migrations',{recursive:true});for(const f of fs.readdirSync('src/database/local-migrations'))if(f.endsWith('.sql'))fs.copyFileSync(p.join('src/database/local-migrations',f),p.join('dist/database/local-migrations',f));}\"",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
     "test": "vitest run"

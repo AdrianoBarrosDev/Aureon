@@ -3,12 +3,13 @@ import { backupApi } from '../services/backup-api';
 
 export const BACKUPS_QUERY_KEY = ['backups'] as const;
 
-export function useBackup() {
+export function useBackup(canManagePhysicalBackups = false) {
   const queryClient = useQueryClient();
 
   const backupsQuery = useQuery({
     queryKey: BACKUPS_QUERY_KEY,
     queryFn: backupApi.listBackups,
+    enabled: canManagePhysicalBackups,
   });
 
   const createBackupMutation = useMutation({
@@ -19,14 +20,26 @@ export function useBackup() {
   });
 
   const importJsonMutation = useMutation({
-    mutationFn: (payload: unknown) => backupApi.importJson(payload),
+    mutationFn: ({
+      payload,
+      currentPassword,
+    }: {
+      payload: unknown;
+      currentPassword: string;
+    }) => backupApi.importJson(payload, currentPassword),
     onSuccess: () => {
       void queryClient.invalidateQueries();
     },
   });
 
   const restoreBackupMutation = useMutation({
-    mutationFn: (filename: string) => backupApi.restoreBackup(filename),
+    mutationFn: ({
+      filename,
+      currentPassword,
+    }: {
+      filename: string;
+      currentPassword: string;
+    }) => backupApi.restoreBackup(filename, currentPassword),
     onSuccess: () => {
       void queryClient.invalidateQueries();
     },

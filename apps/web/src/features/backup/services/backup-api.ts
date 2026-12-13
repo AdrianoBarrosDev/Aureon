@@ -16,12 +16,16 @@ export const backupApi = {
 
   getExportUrl: () => '/api/v1/backup/export',
 
-  importJson: (payload: unknown) =>
-    apiClient.post<JsonImportResult>('/api/v1/backup/import', payload),
+  importJson: (payload: unknown, currentPassword: string) =>
+    apiClient.post<JsonImportResult>('/api/v1/backup/import', {
+      payload,
+      currentPassword,
+    }),
 
-  restoreBackup: (filename: string) =>
+  restoreBackup: (filename: string, currentPassword: string) =>
     apiClient.post<RestoreResult>('/api/v1/backup/restore', {
       filename,
       confirm: true,
+      currentPassword,
     }),
 };

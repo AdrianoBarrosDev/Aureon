@@ -19,15 +19,15 @@ export class QuoteService {
     this.priceRepo = new AssetPriceRepository(db);
   }
 
-  updateManualPrice(assetId: string, input: UpdateManualPriceInput): AssetPrice {
-    const asset = this.assetRepo.findById(assetId);
+  updateManualPrice(userId: string, assetId: string, input: UpdateManualPriceInput): AssetPrice {
+    const asset = this.assetRepo.findById(userId, assetId);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     const referenceDate = input.reference_date ?? new Date().toISOString().slice(0, 10);
 
-    return this.priceRepo.upsertPrice({
+    return this.priceRepo.upsertPrice(userId, {
       asset_id: assetId,
       price_cents: input.price_cents,
       reference_date: referenceDate,
@@ -35,12 +35,12 @@ export class QuoteService {
     });
   }
 
-  getPriceHistory(assetId: string, limit?: number): AssetPrice[] {
-    const asset = this.assetRepo.findById(assetId);
+  getPriceHistory(userId: string, assetId: string, limit?: number): AssetPrice[] {
+    const asset = this.assetRepo.findById(userId, assetId);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
-    return this.priceRepo.findHistoryByAssetId(assetId, limit);
+    return this.priceRepo.findHistoryByAssetId(userId, assetId, limit);
   }
 }

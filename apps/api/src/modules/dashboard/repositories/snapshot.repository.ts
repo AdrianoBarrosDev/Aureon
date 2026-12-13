@@ -12,48 +12,47 @@ export interface UpsertSnapshotDTO {
   unrealized_pnl_cents: number;
 }
 
+const SNAPSHOT_SELECT_COLUMNS =
+  'id, user_id, reference_date, cash_balance_cents, investment_value_cents, total_patrimony_cents, total_invested_cents, unrealized_pnl_cents, created_at, updated_at';
+
 export class SnapshotRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  findAll(): PatrimonialSnapshot[] {
+  findAll(userId: string): PatrimonialSnapshot[] {
     const stmt = this.db.prepare(`
-      SELECT id, reference_date, cash_balance_cents, investment_value_cents,
-             total_patrimony_cents, total_invested_cents, unrealized_pnl_cents,
-             created_at, updated_at
+      SELECT ${SNAPSHOT_SELECT_COLUMNS}
       FROM patrimonial_snapshots
+      WHERE user_id = ?
       ORDER BY reference_date ASC
     `);
-    return stmt.all() as unknown as PatrimonialSnapshot[];
+    return stmt.all(userId) as unknown as PatrimonialSnapshot[];
   }
 
-  findByDate(referenceDate: string): PatrimonialSnapshot | null {
+  findByDate(userId: string, referenceDate: string): PatrimonialSnapshot | null {
     const stmt = this.db.prepare(`
-      SELECT id, reference_date, cash_balance_cents, investment_value_cents,
-             total_patrimony_cents, total_invested_cents, unrealized_pnl_cents,
-             created_at, updated_at
+      SELECT ${SNAPSHOT_SELECT_COLUMNS}
       FROM patrimonial_snapshots
-      WHERE reference_date = ?
+      WHERE user_id = ? AND reference_date = ?
     `);
-    const row = stmt.get(referenceDate) as unknown as PatrimonialSnapshot | undefined;
+    const row = stmt.get(userId, referenceDate) as unknown as PatrimonialSnapshot | undefined;
     return row ?? null;
   }
 
-  findLatest(): PatrimonialSnapshot | null {
+  findLatest(userId: string): PatrimonialSnapshot | null {
     const stmt = this.db.prepare(`
-      SELECT id, reference_date, cash_balance_cents, investment_value_cents,
-             total_patrimony_cents, total_invested_cents, unrealized_pnl_cents,
-             created_at, updated_at
+      SELECT ${SNAPSHOT_SELECT_COLUMNS}
       FROM patrimonial_snapshots
+      WHERE user_id = ?
       ORDER BY reference_date DESC
       LIMIT 1
     `);
-    const row = stmt.get() as unknown as PatrimonialSnapshot | undefined;
+    const row = stmt.get(userId) as unknown as PatrimonialSnapshot | undefined;
     return row ?? null;
   }
 
-  findByPeriod(startDate?: string, endDate?: string): PatrimonialSnapshot[] {
-    const conditions: string[] = [];
-    const params: string[] = [];
+  findByPeriod(userId: string, startDate?: string, endDate?: string): PatrimonialSnapshot[] {
+    const conditions: string[] = ['user_id = ?'];
+    const params: string[] = [userId];
 
     if (startDate) {
       conditions.push('reference_date >= ?');
@@ -64,28 +63,25 @@ export class SnapshotRepository {
       params.push(endDate);
     }
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
     const stmt = this.db.prepare(`
-      SELECT id, reference_date, cash_balance_cents, investment_value_cents,
-             total_patrimony_cents, total_invested_cents, unrealized_pnl_cents,
-             created_at, updated_at
+      SELECT ${SNAPSHOT_SELECT_COLUMNS}
       FROM patrimonial_snapshots
-      ${whereClause}
+      WHERE ${conditions.join(' AND ')}
       ORDER BY reference_date ASC
     `);
 
     return stmt.all(...params) as unknown as PatrimonialSnapshot[];
   }
 
-  upsert(dto: UpsertSnapshotDTO): PatrimonialSnapshot {
+  upsert(userId: string, dto: UpsertSnapshotDTO): PatrimonialSnapshot {
     const id = dto.id ?? randomUUID();
     const stmt = this.db.prepare(`
       INSERT INTO patrimonial_snapshots (
-        id, reference_date, cash_balance_cents, investment_value_cents,
+        id, user_id, reference_date, cash_balance_cents, investment_value_cents,
         total_patrimony_cents, total_invested_cents, unrealized_pnl_cents
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(reference_date) DO UPDATE SET
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, reference_date) DO UPDATE SET
         cash_balance_cents = excluded.cash_balance_cents,
         investment_value_cents = excluded.investment_value_cents,
         total_patrimony_cents = excluded.total_patrimony_cents,
@@ -96,6 +92,7 @@ export class SnapshotRepository {
 
     stmt.run(
       id,
+      userId,
       dto.reference_date,
       dto.cash_balance_cents,
       dto.investment_value_cents,
@@ -104,7 +101,7 @@ export class SnapshotRepository {
       dto.unrealized_pnl_cents,
     );
 
-    const saved = this.findByDate(dto.reference_date);
+    const saved = this.findByDate(userId, dto.reference_date);
     if (!saved) {
       throw new Error(`Failed to persist patrimonial snapshot for ${dto.reference_date}`);
     }

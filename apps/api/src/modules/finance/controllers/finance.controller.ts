@@ -63,6 +63,14 @@ function requireParamId(req: Request): string {
   return id;
 }
 
+function requireUserId(req: Request): string {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw AppError.unauthorized('Autenticação necessária', 'AUTH_REQUIRED');
+  }
+  return userId;
+}
+
 function parseDeleteScope(rawScope: unknown): 'single' | 'future' | 'all' {
   if (rawScope === 'all' || rawScope === 'future') {
     return rawScope;
@@ -77,8 +85,9 @@ export class FinanceController {
 
   listCategories = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const { type } = categoryTypeQuerySchema.parse(req.query);
-      const categories = this.service.listCategories(type);
+      const categories = this.service.listCategories(userId, type);
       sendSuccess(res, categories);
     } catch (error) {
       next(error);
@@ -87,8 +96,9 @@ export class FinanceController {
 
   createCategory = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = createCategorySchema.parse(req.body);
-      const created = this.service.createCategory(payload);
+      const created = this.service.createCategory(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
@@ -97,9 +107,10 @@ export class FinanceController {
 
   updateCategory = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateCategorySchema.parse(req.body);
-      const updated = this.service.updateCategory(id, payload);
+      const updated = this.service.updateCategory(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
@@ -108,9 +119,10 @@ export class FinanceController {
 
   deleteCategory = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const reassign = req.query.reassign === 'true';
-      const result = this.service.deleteCategory(id, { reassign });
+      const result = this.service.deleteCategory(userId, id, { reassign });
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -121,8 +133,9 @@ export class FinanceController {
 
   listIncomes = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const filters = financeFilterQuerySchema.parse(req.query);
-      const incomes = this.service.listIncomes(filters);
+      const incomes = this.service.listIncomes(userId, filters);
       sendSuccess(res, incomes);
     } catch (error) {
       next(error);
@@ -131,8 +144,9 @@ export class FinanceController {
 
   createIncome = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = createIncomeSchema.parse(req.body);
-      const created = this.service.createIncome(payload);
+      const created = this.service.createIncome(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
@@ -141,9 +155,10 @@ export class FinanceController {
 
   updateIncome = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateIncomeSchema.parse(req.body);
-      const updated = this.service.updateIncome(id, payload);
+      const updated = this.service.updateIncome(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
@@ -152,9 +167,10 @@ export class FinanceController {
 
   deleteIncome = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const scope = parseDeleteScope(req.query.scope);
-      this.service.deleteIncome(id, scope);
+      this.service.deleteIncome(userId, id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -165,8 +181,9 @@ export class FinanceController {
 
   listExpenses = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const filters = expenseFilterQuerySchema.parse(req.query);
-      const expenses = this.service.listExpenses(filters);
+      const expenses = this.service.listExpenses(userId, filters);
       sendSuccess(res, expenses);
     } catch (error) {
       next(error);
@@ -175,8 +192,9 @@ export class FinanceController {
 
   createExpense = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = createExpenseSchema.parse(req.body);
-      const created = this.service.createExpense(payload);
+      const created = this.service.createExpense(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
@@ -185,9 +203,10 @@ export class FinanceController {
 
   updateExpense = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateExpenseSchema.parse(req.body);
-      const updated = this.service.updateExpense(id, payload);
+      const updated = this.service.updateExpense(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
@@ -196,9 +215,10 @@ export class FinanceController {
 
   deleteExpense = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const scope = parseDeleteScope(req.query.scope);
-      this.service.deleteExpense(id, scope);
+      this.service.deleteExpense(userId, id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -209,8 +229,9 @@ export class FinanceController {
 
   listTransactions = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const filters = transactionFilterQuerySchema.parse(req.query);
-      const transactions = this.service.listTransactions(filters);
+      const transactions = this.service.listTransactions(userId, filters);
       sendSuccess(res, transactions);
     } catch (error) {
       next(error);
@@ -221,8 +242,9 @@ export class FinanceController {
 
   getSummary = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const { year, month } = summaryQuerySchema.parse(req.query);
-      const summary = this.service.getSummary(year, month);
+      const summary = this.service.getSummary(userId, year, month);
       sendSuccess(res, summary);
     } catch (error) {
       next(error);
@@ -231,6 +253,7 @@ export class FinanceController {
 
   getExpenseAnalytics = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const now = new Date();
       const rawMode = typeof req.query.mode === 'string' ? req.query.mode : 'year';
       const mode = rawMode === 'month' ? 'month' : 'year';
@@ -249,7 +272,7 @@ export class FinanceController {
             : now.getMonth() + 1
           : undefined;
 
-      const analytics = this.service.getExpenseAnalytics({ mode, year, month });
+      const analytics = this.service.getExpenseAnalytics(userId, { mode, year, month });
       sendSuccess(res, analytics);
     } catch (error) {
       next(error);

@@ -1,34 +1,37 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../core/errors/app-error.js';
-import { SettingsService } from '../modules/settings/services/settings.service.js';
+import { AuthRepository } from '../modules/auth/auth.repository.js';
+import { verifyPassword } from '../modules/auth/crypto.utils.js';
 
-export function createRequireLocalPin(settingsService = new SettingsService()) {
+/**
+ * Middleware that confirms the currently authenticated user's password (`body.currentPassword`)
+ * before executing destructive operations such as JSON import, physical restore, or account deletion.
+ */
+export function createRequirePasswordConfirmation(authRepo = new AuthRepository()) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    if (!settingsService.isPinConfigured()) {
-      next();
+    if (!req.user) {
+      next(AppError.unauthorized('Autenticação obrigatória.', 'AUTH_REQUIRED'));
       return;
     }
 
-    const headerPin = req.get('x-local-pin');
-    const bodyPin =
-      req.body && typeof req.body === 'object' && typeof req.body.pin === 'string'
-        ? req.body.pin
+    const currentPassword =
+      req.body && typeof req.body === 'object' && typeof req.body.currentPassword === 'string'
+        ? req.body.currentPassword
         : undefined;
 
-    const pin = headerPin ?? bodyPin;
-
-    if (!pin || pin.trim().length === 0) {
+    if (!currentPassword || currentPassword.length === 0) {
       next(
         AppError.unauthorized(
-          'PIN local obrigatório para executar esta operação.',
-          'PIN_REQUIRED',
+          'Confirmação de senha atual obrigatória para executar esta operação.',
+          'PASSWORD_CONFIRMATION_REQUIRED',
         ),
       );
       return;
     }
 
-    if (!settingsService.verifyPin(pin.trim())) {
-      next(AppError.unauthorized('PIN local inválido.', 'INVALID_PIN'));
+    const user = authRepo.findById(req.user.id);
+    if (!user || user.is_active !== 1 || !verifyPassword(currentPassword, user.password_hash)) {
+      next(AppError.unauthorized('Senha atual inválida.', 'INVALID_PASSWORD'));
       return;
     }
 
@@ -36,4 +39,4 @@ export function createRequireLocalPin(settingsService = new SettingsService()) {
   };
 }
 
-export const requireLocalPin = createRequireLocalPin();
+export const requirePasswordConfirmation = createRequirePasswordConfirmation();

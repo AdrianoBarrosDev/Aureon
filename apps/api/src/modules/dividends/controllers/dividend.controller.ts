@@ -19,13 +19,22 @@ function requireParamId(req: Request): string {
   return id;
 }
 
+function requireUserId(req: Request): string {
+  const userId = req.user?.id;
+  if (!userId) {
+    throw AppError.unauthorized('Autenticação necessária', 'AUTH_REQUIRED');
+  }
+  return userId;
+}
+
 export class DividendController {
   constructor(private readonly service: DividendService = new DividendService()) {}
 
   list = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const filters = dividendFilterQuerySchema.parse(req.query);
-      const dividends = this.service.listDividends(filters);
+      const dividends = this.service.listDividends(userId, filters);
       sendSuccess(res, dividends);
     } catch (error) {
       next(error);
@@ -34,8 +43,9 @@ export class DividendController {
 
   getUpcoming = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const query = dividendUpcomingQuerySchema.parse(req.query);
-      const result = this.service.getUpcoming(query.currentDate, query.year);
+      const result = this.service.getUpcoming(userId, query.currentDate, query.year);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -44,8 +54,9 @@ export class DividendController {
 
   getHistory = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const query = dividendHistoryQuerySchema.parse(req.query);
-      const result = this.service.getHistory(query.year);
+      const result = this.service.getHistory(userId, query.year);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -54,8 +65,9 @@ export class DividendController {
 
   getById = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
-      const dividend = this.service.getDividendById(id);
+      const dividend = this.service.getDividendById(userId, id);
       sendSuccess(res, dividend);
     } catch (error) {
       next(error);
@@ -64,8 +76,9 @@ export class DividendController {
 
   create = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const payload = createDividendSchema.parse(req.body);
-      const created = this.service.createDividend(payload);
+      const created = this.service.createDividend(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
@@ -74,9 +87,10 @@ export class DividendController {
 
   update = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateDividendSchema.parse(req.body);
-      const updated = this.service.updateDividend(id, payload);
+      const updated = this.service.updateDividend(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
@@ -85,9 +99,10 @@ export class DividendController {
 
   updateStatus = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateDividendStatusSchema.parse(req.body);
-      const updated = this.service.updateStatus(id, payload);
+      const updated = this.service.updateStatus(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
@@ -96,8 +111,9 @@ export class DividendController {
 
   remove = (req: Request, res: Response, next: NextFunction): void => {
     try {
+      const userId = requireUserId(req);
       const id = requireParamId(req);
-      this.service.deleteDividend(id);
+      this.service.deleteDividend(userId, id);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);

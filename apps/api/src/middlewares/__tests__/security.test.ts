@@ -3,16 +3,17 @@ import request from 'supertest';
 import { createApp } from '../../app.js';
 import { closeDatabase, createDatabaseConnection, setDatabase } from '../../database/connection.js';
 import { runMigrations } from '../../database/migrator.js';
-import { generalRateLimiter, pinRateLimiter, sensitiveRateLimiter } from '../rate-limiter.js';
+import { createTestAdminAndLogin, registerAndLoginUser } from '../../__tests__/helpers/auth-test-helper.js';
+import { authRateLimiter, generalRateLimiter, sensitiveRateLimiter } from '../rate-limiter.js';
 import { isLocalHostname } from '../origin-validator.js';
 
-describe('Local Network Security, Rate Limiting & Local PIN', () => {
+describe('Local Network Security, Rate Limiting & Password Confirmation', () => {
   beforeEach(() => {
     const db = createDatabaseConnection(':memory:');
     runMigrations(db);
     setDatabase(db);
     generalRateLimiter.reset();
-    pinRateLimiter.reset();
+    authRateLimiter.reset();
     sensitiveRateLimiter.reset();
   });
 
@@ -56,7 +57,7 @@ describe('Local Network Security, Rate Limiting & Local PIN', () => {
       expect(res.body.error.code).toBe('FORBIDDEN_ORIGIN');
     });
 
-    it('permite requisições com Origin da rede local e retorna headers CORS locais', async () => {
+    it('permite requisições com Origin da rede local e retorna headers CORS com credentials e Authorization', async () => {
       const app = createApp();
       const res = await request(app)
         .get('/api/v1')
@@ -65,61 +66,81 @@ describe('Local Network Security, Rate Limiting & Local PIN', () => {
 
       expect(res.status).toBe(200);
       expect(res.headers['access-control-allow-origin']).toBe('http://192.168.1.10:5173');
+      expect(res.headers['access-control-allow-credentials']).toBe('true');
+      expect(res.headers['access-control-allow-headers']).toContain('Authorization');
     });
   });
 
-  describe('Local PIN & Rate Limiting', () => {
-    it('configura PIN, exige PIN em /api/v1/backup/restore e valida via /api/v1/auth/verify-pin', async () => {
+  describe('Session Auth, Password Confirmation & Rate Limiting', () => {
+    it('exige autenticação, papel admin e confirmação de senha atual em /api/v1/backup/restore', async () => {
       const app = createApp();
 
-      // Sem PIN configurado, status informa pinConfigured=false
-      const initialStatus = await request(app).get('/api/v1/auth/status');
-      expect(initialStatus.status).toBe(200);
-      expect(initialStatus.body.data.pinConfigured).toBe(false);
-
-      // Configura PIN local
-      const setRes = await request(app).post('/api/v1/settings/pin').send({ pin: '1234' });
-      expect(setRes.status).toBe(200);
-
-      // Status agora informa pinConfigured=true
-      const statusAfter = await request(app).get('/api/v1/auth/status');
-      expect(statusAfter.status).toBe(200);
-      expect(statusAfter.body.data.pinConfigured).toBe(true);
-
-      // Verifica PIN válido
-      const verifyOk = await request(app).post('/api/v1/auth/verify-pin').send({ pin: '1234' });
-      expect(verifyOk.status).toBe(200);
-      expect(verifyOk.body.data.valid).toBe(true);
-
-      // Endpoint crítico /api/v1/backup/restore bloqueia sem PIN
-      const restoreNoPin = await request(app)
+      // Sem sessão, /api/v1/backup/restore retorna 401
+      const noSession = await request(app)
         .post('/api/v1/backup/restore')
-        .send({ filename: 'nonexistent.db' });
-      expect(restoreNoPin.status).toBe(401);
-      expect(restoreNoPin.body.error.code).toBe('PIN_REQUIRED');
+        .send({ filename: 'nonexistent.db', confirm: 'RESTORE' });
+      expect(noSession.status).toBe(401);
+      expect(noSession.body.error.code).toBe('AUTH_REQUIRED');
 
-      // Endpoint crítico /api/v1/backup/restore bloqueia com PIN inválido
-      const restoreBadPin = await request(app)
+      const admin = await createTestAdminAndLogin(app, { password: 'AdminPassword1' });
+      const member = await registerAndLoginUser(app, {
+        username: 'member_sec',
+        email: 'member_sec@aureon.test',
+        password: 'MemberPassword1',
+      });
+
+      // Usuário member é bloqueado com 403
+      const memberRestore = await request(app)
         .post('/api/v1/backup/restore')
-        .set('X-Local-Pin', '9999')
+        .set('Cookie', member.cookie)
+        .send({ filename: 'nonexistent.db', currentPassword: 'MemberPassword1' });
+      expect(memberRestore.status).toBe(403);
+      expect(memberRestore.body.error.code).toBe('ADMIN_REQUIRED');
+
+      // Admin sem currentPassword recebe 401 PASSWORD_CONFIRMATION_REQUIRED
+      const missingPass = await request(app)
+        .post('/api/v1/backup/restore')
+        .set('Cookie', admin.cookie)
         .send({ filename: 'nonexistent.db' });
-      expect(restoreBadPin.status).toBe(401);
-      expect(restoreBadPin.body.error.code).toBe('INVALID_PIN');
+      expect(missingPass.status).toBe(401);
+      expect(missingPass.body.error.code).toBe('PASSWORD_CONFIRMATION_REQUIRED');
+
+      // Admin com currentPassword incorreta recebe 401 INVALID_PASSWORD
+      const wrongPass = await request(app)
+        .post('/api/v1/backup/restore')
+        .set('Cookie', admin.cookie)
+        .send({ filename: 'nonexistent.db', currentPassword: 'WrongPassword' });
+      expect(wrongPass.status).toBe(401);
+      expect(wrongPass.body.error.code).toBe('INVALID_PASSWORD');
     });
 
-    it('aplica rate limiting em tentativas sucessivas de verify-pin', async () => {
+    it('aplica authRateLimiter em /api/v1/auth/login por chave ip:identifier', async () => {
       const app = createApp();
-      await request(app).post('/api/v1/settings/pin').send({ pin: '4321' });
-      pinRateLimiter.reset();
+      await createTestAdminAndLogin(app, {
+        username: 'rate_user',
+        email: 'rate@aureon.test',
+        password: 'ValidPassword1',
+      });
+      authRateLimiter.reset();
 
-      for (let i = 0; i < 5; i += 1) {
-        const res = await request(app).post('/api/v1/auth/verify-pin').send({ pin: '0000' });
+      for (let i = 0; i < 10; i += 1) {
+        const res = await request(app)
+          .post('/api/v1/auth/login')
+          .send({ identifier: 'rate_user', password: 'WrongPassword' });
         expect(res.status).toBe(401);
       }
 
-      const limited = await request(app).post('/api/v1/auth/verify-pin').send({ pin: '0000' });
+      const limited = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ identifier: 'rate_user', password: 'WrongPassword' });
       expect(limited.status).toBe(429);
       expect(limited.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+
+      // Outro identificador não é bloqueado pelo bucket do primeiro
+      const otherIdentifier = await request(app)
+        .post('/api/v1/auth/login')
+        .send({ identifier: 'other_user', password: 'WrongPassword' });
+      expect(otherIdentifier.status).toBe(401);
     });
   });
 });

@@ -88,8 +88,8 @@ export class CreditCardService {
     this.recurrenceMaterializer = new RecurrenceMaterializer(db);
   }
 
-  private assertCardExists(id: string): CreditCard {
-    const card = this.cardRepo.findById(id);
+  private assertCardExists(userId: string, id: string): CreditCard {
+    const card = this.cardRepo.findById(id, userId);
     if (!card) {
       throw AppError.notFound('Cartão de crédito não encontrado', 'CREDIT_CARD_NOT_FOUND');
     }
@@ -97,16 +97,17 @@ export class CreditCardService {
   }
 
   private buildInvoiceSummary(
+    userId: string,
     card: CreditCard,
     competenceMonth: string,
     referenceDate: string,
   ): InvoiceSummary {
-    const stored = this.invoiceRepo.findByCardAndMonth(card.id, competenceMonth);
+    const stored = this.invoiceRepo.findByCardAndMonth(card.id, competenceMonth, userId);
     const computed = computeInvoiceDates(competenceMonth, card.closing_day ?? 25, card.due_day ?? 5);
     const closingDate = stored?.closing_date ?? computed.closing_date;
     const dueDate = stored?.due_date ?? computed.due_date;
     const status = stored?.status ?? 'open';
-    const totalCents = this.invoiceRepo.sumExpensesForInvoice(card.id, competenceMonth);
+    const totalCents = this.invoiceRepo.sumExpensesForInvoice(userId, card.id, competenceMonth);
     const daysUntilDue = diffDaysIso(referenceDate, dueDate);
 
     let alertStatus: InvoiceAlertStatus = 'open';
@@ -132,6 +133,7 @@ export class CreditCardService {
   }
 
   private computeVrAvailability(
+    userId: string,
     card: CreditCard,
     targetMonth: string,
     referenceDate: string,
@@ -139,10 +141,12 @@ export class CreditCardService {
     const currentMonth = referenceDate.slice(0, 7);
     const creditedCents =
       targetMonth === currentMonth
-        ? card.initial_balance_cents + this.invoiceRepo.sumVrIncomesUpToDate(card.id, referenceDate)
-        : card.initial_balance_cents + this.invoiceRepo.sumVrIncomesUpToMonth(card.id, targetMonth);
-    const spentUpToMonth = this.invoiceRepo.sumVrExpensesUpToMonth(card.id, targetMonth);
-    const usedLimitCents = this.invoiceRepo.sumExpensesForInvoice(card.id, targetMonth);
+        ? card.initial_balance_cents +
+          this.invoiceRepo.sumVrIncomesUpToDate(userId, card.id, referenceDate)
+        : card.initial_balance_cents +
+          this.invoiceRepo.sumVrIncomesUpToMonth(userId, card.id, targetMonth);
+    const spentUpToMonth = this.invoiceRepo.sumVrExpensesUpToMonth(userId, card.id, targetMonth);
+    const usedLimitCents = this.invoiceRepo.sumExpensesForInvoice(userId, card.id, targetMonth);
 
     return {
       usedLimitCents,
@@ -150,8 +154,11 @@ export class CreditCardService {
     };
   }
 
-  listCards(referenceDate: string = new Date().toISOString().slice(0, 10)): CreditCardListResponse {
-    const cards = this.cardRepo.findAll();
+  listCards(
+    userId: string,
+    referenceDate: string = new Date().toISOString().slice(0, 10),
+  ): CreditCardListResponse {
+    const cards = this.cardRepo.findAll(userId);
 
     const invoiceMonthsToEnsure = new Set<string>([referenceDate.slice(0, 7)]);
     for (const card of cards) {
@@ -160,7 +167,7 @@ export class CreditCardService {
       }
     }
     for (const ym of invoiceMonthsToEnsure) {
-      this.recurrenceMaterializer.ensureForInvoiceMonth(ym, referenceDate);
+      this.recurrenceMaterializer.ensureForInvoiceMonth(userId, ym, referenceDate);
     }
 
     const cardsWithSummary: CreditCardWithSummary[] = cards.map((card) => {
@@ -168,12 +175,12 @@ export class CreditCardService {
         card.brand === 'vr'
           ? referenceDate.slice(0, 7)
           : resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25);
-      const currentInvoice = this.buildInvoiceSummary(card, currentMonth, referenceDate);
+      const currentInvoice = this.buildInvoiceSummary(userId, card, currentMonth, referenceDate);
       const { usedLimitCents, availableLimitCents } =
         card.brand === 'vr'
-          ? this.computeVrAvailability(card, currentMonth, referenceDate)
+          ? this.computeVrAvailability(userId, card, currentMonth, referenceDate)
           : (() => {
-              const used = this.invoiceRepo.sumPendingByCard(card.id, currentMonth);
+              const used = this.invoiceRepo.sumPendingByCard(userId, card.id, currentMonth);
               return {
                 usedLimitCents: used,
                 availableLimitCents: Math.max(0, card.limit_cents - used),
@@ -198,11 +205,15 @@ export class CreditCardService {
     };
   }
 
-  listAlerts(referenceDate: string = new Date().toISOString().slice(0, 10)): CreditCardAlert[] {
-    const cards = this.cardRepo.findAll();
+  listAlerts(
+    userId: string,
+    referenceDate: string = new Date().toISOString().slice(0, 10),
+  ): CreditCardAlert[] {
+    const cards = this.cardRepo.findAll(userId);
     const refMonth = referenceDate.slice(0, 7);
-    this.recurrenceMaterializer.ensureForInvoiceMonth(refMonth, referenceDate);
+    this.recurrenceMaterializer.ensureForInvoiceMonth(userId, refMonth, referenceDate);
     this.recurrenceMaterializer.ensureForInvoiceMonth(
+      userId,
       addMonthsToYearMonth(refMonth, 1),
       referenceDate,
     );
@@ -210,10 +221,10 @@ export class CreditCardService {
 
     for (const card of cards) {
       if (card.brand === 'vr') continue;
-      const pendingMonths = this.invoiceRepo.listDistinctPendingMonthsByCard(card.id);
+      const pendingMonths = this.invoiceRepo.listDistinctPendingMonthsByCard(userId, card.id);
       for (const item of pendingMonths) {
         if (item.total_cents <= 0) continue;
-        const summary = this.buildInvoiceSummary(card, item.invoice_month, referenceDate);
+        const summary = this.buildInvoiceSummary(userId, card, item.invoice_month, referenceDate);
         if (summary.alert_status === 'overdue' || summary.alert_status === 'due_soon') {
           alerts.push({
             credit_card_id: card.id,
@@ -234,16 +245,18 @@ export class CreditCardService {
     return alerts.sort((a, b) => a.days_until_due - b.days_until_due);
   }
 
-  private syncVrIncome(card: CreditCard): void {
+  private syncVrIncome(userId: string, card: CreditCard): void {
     if (card.brand !== 'vr') {
       const linkedIncomes = this.db
-        .prepare('SELECT id FROM income WHERE credit_card_id = ?')
-        .all(card.id) as Array<{ id: string }>;
+        .prepare('SELECT id FROM income WHERE credit_card_id = ? AND user_id = ?')
+        .all(card.id, userId) as Array<{ id: string }>;
       for (const inc of linkedIncomes) {
-        this.cashTxRepo.deleteByReference('income', inc.id);
+        this.cashTxRepo.deleteByReference(userId, 'income', inc.id);
       }
-      this.db.prepare('DELETE FROM income WHERE credit_card_id = ?').run(card.id);
-      this.recurringRuleRepo.deleteByCreditCardId(card.id, 'income');
+      this.db
+        .prepare('DELETE FROM income WHERE credit_card_id = ? AND user_id = ?')
+        .run(card.id, userId);
+      this.recurringRuleRepo.deleteByCreditCardId(userId, card.id, 'income');
       return;
     }
 
@@ -254,10 +267,10 @@ export class CreditCardService {
     const receivedDate = clampDayInMonth(year, month, rechargeDay);
     const description = `Recarga VR - ${card.name}`;
 
-    const existingRules = this.recurringRuleRepo.findByCreditCardId(card.id, 'income');
+    const existingRules = this.recurringRuleRepo.findByCreditCardId(userId, card.id, 'income');
     if (existingRules.length > 0) {
       const rule = existingRules[0]!;
-      this.recurringRuleRepo.update(rule.id, {
+      this.recurringRuleRepo.update(userId, rule.id, {
         description,
         amount_cents: card.limit_cents,
         day_of_month: rechargeDay,
@@ -265,17 +278,19 @@ export class CreditCardService {
       });
 
       const currentMonthIncome = this.db
-        .prepare('SELECT id FROM income WHERE recurrence_rule_id = ? AND occurrence_month = ?')
-        .get(rule.id, yearMonth) as { id: string } | undefined;
+        .prepare(
+          'SELECT id FROM income WHERE recurrence_rule_id = ? AND occurrence_month = ? AND user_id = ?',
+        )
+        .get(rule.id, yearMonth, userId) as { id: string } | undefined;
 
       if (currentMonthIncome) {
-        this.incomeRepo.update(currentMonthIncome.id, {
+        this.incomeRepo.update(userId, currentMonthIncome.id, {
           description,
           amount_cents: card.limit_cents,
           received_date: receivedDate,
         });
-        this.cashTxRepo.deleteByReference('income', currentMonthIncome.id);
-        this.cashTxRepo.create({
+        this.cashTxRepo.deleteByReference(userId, 'income', currentMonthIncome.id);
+        this.cashTxRepo.create(userId, {
           transaction_type: 'inflow',
           amount_cents: card.limit_cents,
           transaction_date: receivedDate,
@@ -284,18 +299,20 @@ export class CreditCardService {
           reference_id: currentMonthIncome.id,
         });
       } else {
-        this.recurrenceMaterializer.ensureForMonth(year, month);
+        this.recurrenceMaterializer.ensureForMonth(userId, year, month);
       }
       return;
     }
 
     const category = this.db
-      .prepare("SELECT id FROM financial_categories WHERE category_type = 'income' LIMIT 1")
-      .get() as { id: string } | undefined;
+      .prepare(
+        "SELECT id FROM financial_categories WHERE user_id = ? AND category_type = 'income' ORDER BY CASE WHEN fallback_key = 'income_other' THEN 1 ELSE 0 END, is_default DESC, created_at ASC LIMIT 1",
+      )
+      .get(userId) as { id: string } | undefined;
 
     if (!category) return;
 
-    this.recurringRuleRepo.create({
+    this.recurringRuleRepo.create(userId, {
       kind: 'income',
       description,
       amount_cents: card.limit_cents,
@@ -305,60 +322,62 @@ export class CreditCardService {
       start_date: receivedDate,
       credit_card_id: card.id,
     });
-    this.recurrenceMaterializer.ensureForMonth(year, month);
+    this.recurrenceMaterializer.ensureForMonth(userId, year, month);
   }
 
-  createCard(dto: CreateCreditCardDTO): CreditCard {
-    const created = this.cardRepo.create(dto);
-    this.syncVrIncome(created);
+  createCard(userId: string, dto: CreateCreditCardDTO): CreditCard {
+    const created = this.cardRepo.create(userId, dto);
+    this.syncVrIncome(userId, created);
     return created;
   }
 
-  updateCard(id: string, dto: UpdateCreditCardDTO): CreditCard {
-    this.assertCardExists(id);
-    const updated = this.cardRepo.update(id, dto);
+  updateCard(userId: string, id: string, dto: UpdateCreditCardDTO): CreditCard {
+    this.assertCardExists(userId, id);
+    const updated = this.cardRepo.update(userId, id, dto);
     if (!updated) {
       throw AppError.notFound('Cartão de crédito não encontrado', 'CREDIT_CARD_NOT_FOUND');
     }
-    this.syncVrIncome(updated);
+    this.syncVrIncome(userId, updated);
     return updated;
   }
 
-  deleteCard(id: string): void {
-    this.assertCardExists(id);
+  deleteCard(userId: string, id: string): void {
+    this.assertCardExists(userId, id);
     const linkedIncomes = this.db
-      .prepare('SELECT id FROM income WHERE credit_card_id = ?')
-      .all(id) as Array<{ id: string }>;
+      .prepare('SELECT id FROM income WHERE credit_card_id = ? AND user_id = ?')
+      .all(id, userId) as Array<{ id: string }>;
     for (const inc of linkedIncomes) {
-      this.cashTxRepo.deleteByReference('income', inc.id);
+      this.cashTxRepo.deleteByReference(userId, 'income', inc.id);
     }
-    this.cardRepo.delete(id);
+    this.cardRepo.delete(userId, id);
   }
 
   getInvoiceDetails(
+    userId: string,
     cardId: string,
     competenceMonth: string,
     referenceDate: string = new Date().toISOString().slice(0, 10),
   ): CreditCardInvoiceDetails {
-    const card = this.assertCardExists(cardId);
+    const card = this.assertCardExists(userId, cardId);
     const currentMonth = referenceDate.slice(0, 7);
     if (card.brand === 'vr' && competenceMonth > currentMonth) {
       this.recurrenceMaterializer.ensureForRange(
+        userId,
         `${currentMonth}-01`,
         `${competenceMonth}-28`,
         referenceDate,
       );
     } else {
-      this.recurrenceMaterializer.ensureForInvoiceMonth(competenceMonth, referenceDate);
+      this.recurrenceMaterializer.ensureForInvoiceMonth(userId, competenceMonth, referenceDate);
     }
-    const invoice = this.buildInvoiceSummary(card, competenceMonth, referenceDate);
-    const expenses = this.invoiceRepo.listExpensesForInvoice(cardId, competenceMonth);
+    const invoice = this.buildInvoiceSummary(userId, card, competenceMonth, referenceDate);
+    const expenses = this.invoiceRepo.listExpensesForInvoice(userId, cardId, competenceMonth);
     const currentInvoiceMonth = resolveInvoiceMonthForExpense(referenceDate, card.closing_day ?? 25);
     const { usedLimitCents, availableLimitCents } =
       card.brand === 'vr'
-        ? this.computeVrAvailability(card, competenceMonth, referenceDate)
+        ? this.computeVrAvailability(userId, card, competenceMonth, referenceDate)
         : (() => {
-            const used = this.invoiceRepo.sumPendingByCard(cardId, currentInvoiceMonth);
+            const used = this.invoiceRepo.sumPendingByCard(userId, cardId, currentInvoiceMonth);
             return {
               usedLimitCents: used,
               availableLimitCents: Math.max(0, card.limit_cents - used),
@@ -375,24 +394,25 @@ export class CreditCardService {
   }
 
   payInvoice(
+    userId: string,
     cardId: string,
     competenceMonth: string,
     options: { paid_date?: string; create_cash_transaction?: boolean } = {},
   ): CreditCardInvoiceDetails {
-    const card = this.assertCardExists(cardId);
-    this.recurrenceMaterializer.ensureForInvoiceMonth(competenceMonth);
+    const card = this.assertCardExists(userId, cardId);
+    this.recurrenceMaterializer.ensureForInvoiceMonth(userId, competenceMonth);
     const paidDate = options.paid_date ?? new Date().toISOString().slice(0, 10);
     const createCashTx = options.create_cash_transaction ?? true;
 
     runTransaction(() => {
-      const totalCents = this.invoiceRepo.sumExpensesForInvoice(cardId, competenceMonth);
+      const totalCents = this.invoiceRepo.sumExpensesForInvoice(userId, cardId, competenceMonth);
       const { closing_date, due_date } = computeInvoiceDates(
         competenceMonth,
         card.closing_day ?? 25,
         card.due_day ?? 5,
       );
 
-      const invoice = this.invoiceRepo.upsert({
+      const invoice = this.invoiceRepo.upsert(userId, {
         credit_card_id: cardId,
         competence_month: competenceMonth,
         closing_date,
@@ -402,12 +422,12 @@ export class CreditCardService {
         paid_amount_cents: totalCents,
       });
 
-      this.invoiceRepo.updateExpensesPaymentStatus(cardId, competenceMonth, 'paid');
+      this.invoiceRepo.updateExpensesPaymentStatus(userId, cardId, competenceMonth, 'paid');
 
       // Remove eventual saída anterior dessa fatura e cria uma única saída consolidada
-      this.cashTxRepo.deleteByReference('expense', invoice.id);
+      this.cashTxRepo.deleteByReference(userId, 'expense', invoice.id);
       if (createCashTx && totalCents > 0) {
-        this.cashTxRepo.create({
+        this.cashTxRepo.create(userId, {
           transaction_type: 'outflow',
           amount_cents: totalCents,
           transaction_date: paidDate,
@@ -418,14 +438,18 @@ export class CreditCardService {
       }
     }, this.db);
 
-    return this.getInvoiceDetails(cardId, competenceMonth);
+    return this.getInvoiceDetails(userId, cardId, competenceMonth);
   }
 
-  reopenInvoice(cardId: string, competenceMonth: string): CreditCardInvoiceDetails {
-    const card = this.assertCardExists(cardId);
+  reopenInvoice(
+    userId: string,
+    cardId: string,
+    competenceMonth: string,
+  ): CreditCardInvoiceDetails {
+    const card = this.assertCardExists(userId, cardId);
 
     runTransaction(() => {
-      const existing = this.invoiceRepo.findByCardAndMonth(cardId, competenceMonth);
+      const existing = this.invoiceRepo.findByCardAndMonth(cardId, competenceMonth, userId);
       const { closing_date, due_date } = computeInvoiceDates(
         competenceMonth,
         card.closing_day ?? 25,
@@ -433,10 +457,10 @@ export class CreditCardService {
       );
 
       if (existing) {
-        this.cashTxRepo.deleteByReference('expense', existing.id);
+        this.cashTxRepo.deleteByReference(userId, 'expense', existing.id);
       }
 
-      this.invoiceRepo.upsert({
+      this.invoiceRepo.upsert(userId, {
         credit_card_id: cardId,
         competence_month: competenceMonth,
         closing_date,
@@ -446,29 +470,33 @@ export class CreditCardService {
         paid_amount_cents: null,
       });
 
-      this.invoiceRepo.updateExpensesPaymentStatus(cardId, competenceMonth, 'pending');
+      this.invoiceRepo.updateExpensesPaymentStatus(userId, cardId, competenceMonth, 'pending');
     }, this.db);
 
-    return this.getInvoiceDetails(cardId, competenceMonth);
+    return this.getInvoiceDetails(userId, cardId, competenceMonth);
   }
 
-  getAnalytics(cardId: string, filter: CreditCardAnalyticsFilter): CreditCardAnalytics {
-    this.assertCardExists(cardId);
+  getAnalytics(
+    userId: string,
+    cardId: string,
+    filter: CreditCardAnalyticsFilter,
+  ): CreditCardAnalytics {
+    this.assertCardExists(userId, cardId);
 
     const { mode, year } = filter;
     const monthNum = mode === 'month' ? (filter.month ?? 1) : undefined;
     const targetMonth = monthNum ? `${year}-${pad2(monthNum)}` : null;
 
     if (targetMonth) {
-      this.recurrenceMaterializer.ensureForInvoiceMonth(targetMonth);
+      this.recurrenceMaterializer.ensureForInvoiceMonth(userId, targetMonth);
     } else {
-      this.recurrenceMaterializer.ensureForRange(`${year - 1}-12-01`, `${year}-12-31`);
+      this.recurrenceMaterializer.ensureForRange(userId, `${year - 1}-12-01`, `${year}-12-31`);
     }
 
     const whereClause = targetMonth
-      ? `e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) = ?`
-      : `e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) LIKE ?`;
-    const params = targetMonth ? [cardId, targetMonth] : [cardId, `${year}-%`];
+      ? `e.user_id = ? AND e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) = ?`
+      : `e.user_id = ? AND e.credit_card_id = ? AND COALESCE(e.invoice_month, strftime('%Y-%m', e.expense_date)) LIKE ?`;
+    const params = targetMonth ? [userId, cardId, targetMonth] : [userId, cardId, `${year}-%`];
 
     const monthlyCategoryRows = this.db
       .prepare(
@@ -480,7 +508,7 @@ export class CreditCardService {
           c.color AS category_color,
           CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
         FROM expenses e
-        LEFT JOIN financial_categories c ON c.id = e.category_id
+        LEFT JOIN financial_categories c ON c.id = e.category_id AND c.user_id = e.user_id
         WHERE ${whereClause}
         GROUP BY
           month,

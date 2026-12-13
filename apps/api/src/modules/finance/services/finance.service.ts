@@ -115,11 +115,6 @@ const MONTH_ABBR_PT = [
   'Dez',
 ];
 
-const PROTECTED_FALLBACK_CATEGORY_IDS: Record<CategoryType, string> = {
-  expense: 'cat_exp_other',
-  income: 'cat_inc_other',
-};
-
 export interface DeleteCategoryResult {
   deleted: true;
   reassignedCount?: number;
@@ -151,37 +146,47 @@ export class FinanceService {
    * Materializa sob demanda (lazy) apenas as ocorrências do mês solicitado
    * para regras de recorrência ativas, evitando linhas infinitas no banco.
    */
-  ensureRecurrencesForMonth(year: number, month: number, referenceDate?: string): void {
-    this.recurrenceMaterializer.ensureForMonth(year, month, referenceDate);
+  ensureRecurrencesForMonth(
+    userId: string,
+    year: number,
+    month: number,
+    referenceDate?: string,
+  ): void {
+    this.recurrenceMaterializer.ensureForMonth(userId, year, month, referenceDate);
   }
 
   private ensureRecurrencesForRange(
+    userId: string,
     startDate?: string,
     endDate?: string,
     referenceDate?: string,
   ): void {
-    this.recurrenceMaterializer.ensureForRange(startDate, endDate, referenceDate);
+    this.recurrenceMaterializer.ensureForRange(userId, startDate, endDate, referenceDate);
   }
 
-  private truncateRecurringRuleFromMonth(ruleId: string, targetMonth: string): void {
+  private truncateRecurringRuleFromMonth(userId: string, ruleId: string, targetMonth: string): void {
     const prevMonth = addMonthsToYearMonth(targetMonth, -1);
     const [py, pm] = prevMonth.split('-').map(Number);
     const newEndDate = clampDayInMonth(py!, pm!, 31);
-    const rule = this.recurringRuleRepo.findById(ruleId);
+    const rule = this.recurringRuleRepo.findById(userId, ruleId);
     if (!rule) return;
 
     if (newEndDate < rule.start_date) {
-      this.recurringRuleRepo.deleteById(rule.id);
+      this.recurringRuleRepo.deleteById(userId, rule.id);
       return;
     }
 
     const effectiveEndDate =
       rule.end_date && rule.end_date < newEndDate ? rule.end_date : newEndDate;
-    this.recurringRuleRepo.update(rule.id, { end_date: effectiveEndDate });
+    this.recurringRuleRepo.update(userId, rule.id, { end_date: effectiveEndDate });
   }
 
-  private assertCategoryExists(categoryId: string, expectedType?: CategoryType): FinancialCategory {
-    const category = this.categoryRepo.findById(categoryId);
+  private assertCategoryExists(
+    userId: string,
+    categoryId: string,
+    expectedType?: CategoryType,
+  ): FinancialCategory {
+    const category = this.categoryRepo.findById(userId, categoryId);
     if (!category) {
       throw AppError.notFound('Categoria financeira não encontrada', 'CATEGORY_NOT_FOUND');
     }
@@ -196,42 +201,46 @@ export class FinanceService {
 
   // --- Categories ---
 
-  private countCategoryUsages(categoryId: string, categoryType: CategoryType): number {
+  private countCategoryUsages(
+    userId: string,
+    categoryId: string,
+    categoryType: CategoryType,
+  ): number {
     const primaryTable = categoryType === 'expense' ? 'expenses' : 'income';
     const primaryRow = this.db
-      .prepare(`SELECT COUNT(*) AS cnt FROM ${primaryTable} WHERE category_id = ?`)
-      .get(categoryId) as { cnt: number };
+      .prepare(`SELECT COUNT(*) AS cnt FROM ${primaryTable} WHERE category_id = ? AND user_id = ?`)
+      .get(categoryId, userId) as { cnt: number };
     const recurringRow = this.db
-      .prepare('SELECT COUNT(*) AS cnt FROM recurring_rules WHERE category_id = ?')
-      .get(categoryId) as { cnt: number };
+      .prepare('SELECT COUNT(*) AS cnt FROM recurring_rules WHERE category_id = ? AND user_id = ?')
+      .get(categoryId, userId) as { cnt: number };
     return (primaryRow?.cnt ?? 0) + (recurringRow?.cnt ?? 0);
   }
 
-  listCategories(type?: CategoryType): FinancialCategory[] {
+  listCategories(userId: string, type?: CategoryType): FinancialCategory[] {
     if (type) {
-      return this.categoryRepo.findByType(type);
+      return this.categoryRepo.findByType(userId, type);
     }
-    return this.categoryRepo.findAll();
+    return this.categoryRepo.findAll(userId);
   }
 
-  createCategory(dto: CreateCategoryDTO): FinancialCategory {
-    return this.categoryRepo.create(dto);
+  createCategory(userId: string, dto: CreateCategoryDTO): FinancialCategory {
+    return this.categoryRepo.create(userId, dto);
   }
 
-  updateCategory(id: string, dto: UpdateCategoryDTO): FinancialCategory {
-    const existing = this.categoryRepo.findById(id);
+  updateCategory(userId: string, id: string, dto: UpdateCategoryDTO): FinancialCategory {
+    const existing = this.categoryRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Categoria financeira não encontrada', 'CATEGORY_NOT_FOUND');
     }
 
     if (dto.category_type && dto.category_type !== existing.category_type) {
-      if (id === PROTECTED_FALLBACK_CATEGORY_IDS.expense || id === PROTECTED_FALLBACK_CATEGORY_IDS.income) {
+      if (existing.fallback_key) {
         throw AppError.badRequest(
           'Não é possível alterar o tipo de uma categoria padrão do sistema',
           'DEFAULT_CATEGORY_PROTECTED',
         );
       }
-      if (this.countCategoryUsages(id, existing.category_type) > 0) {
+      if (this.countCategoryUsages(userId, id, existing.category_type) > 0) {
         throw AppError.conflict(
           'Não é possível alterar o tipo de uma categoria com lançamentos vinculados',
           'CATEGORY_IN_USE',
@@ -239,61 +248,76 @@ export class FinanceService {
       }
     }
 
-    const updated = this.categoryRepo.update(id, dto);
+    const updated = this.categoryRepo.update(userId, id, dto);
     if (!updated) {
       throw AppError.notFound('Categoria financeira não encontrada', 'CATEGORY_NOT_FOUND');
     }
     return updated;
   }
 
-  deleteCategory(id: string, options?: { reassign?: boolean }): DeleteCategoryResult {
-    const existing = this.categoryRepo.findById(id);
+  deleteCategory(
+    userId: string,
+    id: string,
+    options?: { reassign?: boolean },
+  ): DeleteCategoryResult {
+    const existing = this.categoryRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Categoria financeira não encontrada', 'CATEGORY_NOT_FOUND');
     }
 
-    if (id === PROTECTED_FALLBACK_CATEGORY_IDS.expense || id === PROTECTED_FALLBACK_CATEGORY_IDS.income) {
+    if (existing.fallback_key) {
       throw AppError.badRequest(
         'As categorias padrão "Outras Despesas" e "Outras Receitas" não podem ser excluídas, apenas renomeadas.',
         'DEFAULT_CATEGORY_PROTECTED',
       );
     }
 
-    const fallbackId = PROTECTED_FALLBACK_CATEGORY_IDS[existing.category_type];
-    const fallbackCategory = this.categoryRepo.findById(fallbackId);
-    const linkedCount = this.countCategoryUsages(id, existing.category_type);
+    const fallbackCategory = this.categoryRepo.findFallbackByType(userId, existing.category_type);
+    const linkedCount = this.countCategoryUsages(userId, id, existing.category_type);
 
-    if (linkedCount > 0 && !options?.reassign) {
-      const defaultName = existing.category_type === 'expense' ? 'Outras Despesas' : 'Outras Receitas';
+    if (linkedCount > 0 && !fallbackCategory) {
+      throw AppError.badRequest(
+        'Categoria padrão de fallback não encontrada para reatribuição',
+        'FALLBACK_CATEGORY_NOT_FOUND',
+      );
+    }
+
+    if (linkedCount > 0 && !options?.reassign && fallbackCategory) {
+      const defaultName =
+        existing.category_type === 'expense' ? 'Outras Despesas' : 'Outras Receitas';
       throw AppError.conflict(
         'Categoria possui lançamentos vinculados',
         'CATEGORY_IN_USE',
         {
           linkedCount,
-          fallbackCategoryId: fallbackId,
-          fallbackCategoryName: fallbackCategory?.name ?? defaultName,
+          fallbackCategoryId: fallbackCategory.id,
+          fallbackCategoryName: fallbackCategory.name ?? defaultName,
         },
       );
     }
 
     runTransaction(() => {
-      if (linkedCount > 0) {
+      if (linkedCount > 0 && fallbackCategory) {
         const primaryTable = existing.category_type === 'expense' ? 'expenses' : 'income';
         this.db
-          .prepare(`UPDATE ${primaryTable} SET category_id = ?, updated_at = datetime('now') WHERE category_id = ?`)
-          .run(fallbackId, id);
+          .prepare(
+            `UPDATE ${primaryTable} SET category_id = ?, updated_at = datetime('now') WHERE category_id = ? AND user_id = ?`,
+          )
+          .run(fallbackCategory.id, id, userId);
         this.db
-          .prepare("UPDATE recurring_rules SET category_id = ?, updated_at = datetime('now') WHERE category_id = ?")
-          .run(fallbackId, id);
+          .prepare(
+            "UPDATE recurring_rules SET category_id = ?, updated_at = datetime('now') WHERE category_id = ? AND user_id = ?",
+          )
+          .run(fallbackCategory.id, id, userId);
       }
-      this.categoryRepo.delete(id);
+      this.categoryRepo.delete(userId, id);
     }, this.db);
 
-    if (linkedCount > 0) {
+    if (linkedCount > 0 && fallbackCategory) {
       return {
         deleted: true,
         reassignedCount: linkedCount,
-        fallbackCategoryId: fallbackId,
+        fallbackCategoryId: fallbackCategory.id,
       };
     }
 
@@ -302,16 +326,21 @@ export class FinanceService {
 
   // --- Incomes ---
 
-  listIncomes(filters: IncomeFilterOptions = {}): Income[] {
-    this.ensureRecurrencesForRange(filters.startDate, filters.endDate);
+  listIncomes(userId: string, filters: IncomeFilterOptions = {}): Income[] {
+    this.ensureRecurrencesForRange(userId, filters.startDate, filters.endDate);
     if (!filters.startDate && !filters.endDate && !filters.categoryId) {
-      return this.incomeRepo.findAll();
+      return this.incomeRepo.findAll(userId);
     }
-    return this.incomeRepo.findByPeriod(filters.startDate, filters.endDate, filters.categoryId);
+    return this.incomeRepo.findByPeriod(
+      userId,
+      filters.startDate,
+      filters.endDate,
+      filters.categoryId,
+    );
   }
 
-  createIncome(dto: CreateIncomeDTO): Income {
-    this.assertCategoryExists(dto.category_id, 'income');
+  createIncome(userId: string, dto: CreateIncomeDTO): Income {
+    this.assertCategoryExists(userId, dto.category_id, 'income');
 
     return runTransaction(() => {
       const recurrence = dto.recurrence ?? 'none';
@@ -320,7 +349,7 @@ export class FinanceService {
 
       if (recurrence === 'monthly' || recurrence === 'yearly') {
         const dayOfMonth = Number(dto.received_date.slice(8, 10)) || 1;
-        const rule = this.recurringRuleRepo.create({
+        const rule = this.recurringRuleRepo.create(userId, {
           kind: 'income',
           description: dto.description,
           amount_cents: dto.amount_cents,
@@ -334,7 +363,7 @@ export class FinanceService {
         occurrenceMonth = dto.received_date.slice(0, 7);
       }
 
-      const income = this.incomeRepo.create({
+      const income = this.incomeRepo.create(userId, {
         ...dto,
         recurrence_rule_id: recurrenceRuleId,
         occurrence_month: occurrenceMonth,
@@ -342,7 +371,7 @@ export class FinanceService {
       const today = new Date().toISOString().slice(0, 10);
       const isFutureRecurring = recurrence !== 'none' && income.received_date > today;
       if (!isFutureRecurring) {
-        this.cashTransactionRepo.create({
+        this.cashTransactionRepo.create(userId, {
           transaction_type: 'inflow',
           amount_cents: income.amount_cents,
           transaction_date: income.received_date,
@@ -355,27 +384,27 @@ export class FinanceService {
     }, this.db);
   }
 
-  updateIncome(id: string, dto: UpdateIncomeDTO): Income {
-    const existing = this.incomeRepo.findById(id);
+  updateIncome(userId: string, id: string, dto: UpdateIncomeDTO): Income {
+    const existing = this.incomeRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Rendimento não encontrado', 'INCOME_NOT_FOUND');
     }
 
     if (dto.category_id !== undefined) {
-      this.assertCategoryExists(dto.category_id, 'income');
+      this.assertCategoryExists(userId, dto.category_id, 'income');
     }
 
     return runTransaction(() => {
-      const updated = this.incomeRepo.update(id, dto);
+      const updated = this.incomeRepo.update(userId, id, dto);
       if (!updated) {
         throw AppError.notFound('Rendimento não encontrado', 'INCOME_NOT_FOUND');
       }
 
-      this.cashTransactionRepo.deleteByReference('income', id);
+      this.cashTransactionRepo.deleteByReference(userId, 'income', id);
       const today = new Date().toISOString().slice(0, 10);
       const isFutureRecurring = updated.recurrence !== 'none' && updated.received_date > today;
       if (!isFutureRecurring) {
-        this.cashTransactionRepo.create({
+        this.cashTransactionRepo.create(userId, {
           transaction_type: 'inflow',
           amount_cents: updated.amount_cents,
           transaction_date: updated.received_date,
@@ -389,60 +418,65 @@ export class FinanceService {
     }, this.db);
   }
 
-  deleteIncome(id: string, scope: DeleteRecurrenceScope = 'single'): void {
-    const existing = this.incomeRepo.findById(id);
+  deleteIncome(userId: string, id: string, scope: DeleteRecurrenceScope = 'single'): void {
+    const existing = this.incomeRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Rendimento não encontrado', 'INCOME_NOT_FOUND');
     }
 
     runTransaction(() => {
       if (scope === 'all' && existing.recurrence_rule_id) {
-        const occurrences = this.incomeRepo.findByRuleId(existing.recurrence_rule_id);
+        const occurrences = this.incomeRepo.findByRuleId(userId, existing.recurrence_rule_id);
         for (const occ of occurrences) {
-          this.cashTransactionRepo.deleteByReference('income', occ.id);
+          this.cashTransactionRepo.deleteByReference(userId, 'income', occ.id);
         }
-        this.incomeRepo.deleteByRuleId(existing.recurrence_rule_id);
-        this.recurringRuleRepo.deleteById(existing.recurrence_rule_id);
+        this.incomeRepo.deleteByRuleId(userId, existing.recurrence_rule_id);
+        this.recurringRuleRepo.deleteById(userId, existing.recurrence_rule_id);
         return;
       }
 
       if (scope === 'future' && existing.recurrence_rule_id) {
         const targetMonth = existing.occurrence_month ?? existing.received_date.slice(0, 7);
-        const occurrences = this.incomeRepo.findByRuleId(existing.recurrence_rule_id);
+        const occurrences = this.incomeRepo.findByRuleId(userId, existing.recurrence_rule_id);
         for (const occ of occurrences) {
           if (
             occ.id === existing.id ||
             (occ.occurrence_month !== null && occ.occurrence_month >= targetMonth)
           ) {
-            this.cashTransactionRepo.deleteByReference('income', occ.id);
-            this.incomeRepo.delete(occ.id);
+            this.cashTransactionRepo.deleteByReference(userId, 'income', occ.id);
+            this.incomeRepo.delete(userId, occ.id);
           }
         }
-        this.truncateRecurringRuleFromMonth(existing.recurrence_rule_id, targetMonth);
+        this.truncateRecurringRuleFromMonth(userId, existing.recurrence_rule_id, targetMonth);
         return;
       }
 
       if (existing.recurrence_rule_id && existing.occurrence_month) {
-        this.recurringRuleRepo.addExclusion(existing.recurrence_rule_id, existing.occurrence_month);
+        this.recurringRuleRepo.addExclusion(
+          userId,
+          existing.recurrence_rule_id,
+          existing.occurrence_month,
+        );
       }
-      this.cashTransactionRepo.deleteByReference('income', id);
-      this.incomeRepo.delete(id);
+      this.cashTransactionRepo.deleteByReference(userId, 'income', id);
+      this.incomeRepo.delete(userId, id);
     }, this.db);
   }
 
   // --- Expenses ---
 
-  listExpenses(filters: ExpenseFilterOptions = {}): Expense[] {
-    this.ensureRecurrencesForRange(filters.startDate, filters.endDate);
+  listExpenses(userId: string, filters: ExpenseFilterOptions = {}): Expense[] {
+    this.ensureRecurrencesForRange(userId, filters.startDate, filters.endDate);
     if (
       !filters.startDate &&
       !filters.endDate &&
       !filters.categoryId &&
       !filters.paymentStatus
     ) {
-      return this.expenseRepo.findAll();
+      return this.expenseRepo.findAll(userId);
     }
     return this.expenseRepo.findByPeriod(
+      userId,
       filters.startDate,
       filters.endDate,
       filters.categoryId,
@@ -450,11 +484,11 @@ export class FinanceService {
     );
   }
 
-  createExpense(dto: CreateExpenseDTO): Expense {
-    this.assertCategoryExists(dto.category_id, 'expense');
+  createExpense(userId: string, dto: CreateExpenseDTO): Expense {
+    this.assertCategoryExists(userId, dto.category_id, 'expense');
 
     if (dto.credit_card_id) {
-      const card = this.creditCardRepo.findById(dto.credit_card_id);
+      const card = this.creditCardRepo.findById(dto.credit_card_id, userId);
       if (!card) {
         throw AppError.notFound('Cartão de crédito não encontrado', 'CREDIT_CARD_NOT_FOUND');
       }
@@ -473,7 +507,7 @@ export class FinanceService {
             return { recurrence_rule_id: null, occurrence_month: null };
           }
           const dayOfMonth = Number(dto.expense_date.slice(8, 10)) || 1;
-          const rule = this.recurringRuleRepo.create({
+          const rule = this.recurringRuleRepo.create(userId, {
             kind: 'expense',
             description: dto.description,
             amount_cents: dto.amount_cents,
@@ -494,7 +528,7 @@ export class FinanceService {
           const { recurrence_rule_id, occurrence_month } = createRuleIfRecurring();
           const today = new Date().toISOString().slice(0, 10);
           const isFutureRecurring = recurrence !== 'none' && dto.expense_date > today;
-          return this.expenseRepo.create({
+          return this.expenseRepo.create(userId, {
             ...dto,
             payment_status: isFutureRecurring ? 'pending' : 'paid',
             invoice_month: baseInvoiceMonth,
@@ -510,7 +544,7 @@ export class FinanceService {
         if (installments === 1) {
           const { recurrence_rule_id, occurrence_month } = createRuleIfRecurring();
           const { due_date } = computeInvoiceDates(baseInvoiceMonth, card.closing_day ?? 25, card.due_day ?? 5);
-          return this.expenseRepo.create({
+          return this.expenseRepo.create(userId, {
             ...dto,
             payment_status: 'pending',
             invoice_month: baseInvoiceMonth,
@@ -542,7 +576,7 @@ export class FinanceService {
           const installmentDate = clampDayInMonth(sy ?? baseYear, sm ?? baseMonth, baseDay);
           const amountCents = i === 0 ? baseAmount + remainder : baseAmount;
 
-          const created = this.expenseRepo.create({
+          const created = this.expenseRepo.create(userId, {
             ...dto,
             amount_cents: amountCents,
             expense_date: installmentDate,
@@ -572,7 +606,7 @@ export class FinanceService {
 
       if (recurrence === 'monthly' || recurrence === 'yearly') {
         const dayOfMonth = Number(dto.expense_date.slice(8, 10)) || 1;
-        const rule = this.recurringRuleRepo.create({
+        const rule = this.recurringRuleRepo.create(userId, {
           kind: 'expense',
           description: dto.description,
           amount_cents: dto.amount_cents,
@@ -591,14 +625,14 @@ export class FinanceService {
       const isFutureRecurring = recurrence !== 'none' && dto.expense_date > today;
       const effectiveStatus = isFutureRecurring ? 'pending' : requestedStatus;
 
-      const expense = this.expenseRepo.create({
+      const expense = this.expenseRepo.create(userId, {
         ...dto,
         payment_status: effectiveStatus,
         recurrence_rule_id: recurrenceRuleId,
         occurrence_month: occurrenceMonth,
       });
       if (expense.payment_status === 'paid') {
-        this.cashTransactionRepo.create({
+        this.cashTransactionRepo.create(userId, {
           transaction_type: 'outflow',
           amount_cents: expense.amount_cents,
           transaction_date: expense.expense_date,
@@ -611,14 +645,14 @@ export class FinanceService {
     }, this.db);
   }
 
-  updateExpense(id: string, dto: UpdateExpenseDTO): Expense {
-    const existing = this.expenseRepo.findById(id);
+  updateExpense(userId: string, id: string, dto: UpdateExpenseDTO): Expense {
+    const existing = this.expenseRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Despesa não encontrada', 'EXPENSE_NOT_FOUND');
     }
 
     if (dto.category_id !== undefined) {
-      this.assertCategoryExists(dto.category_id, 'expense');
+      this.assertCategoryExists(userId, dto.category_id, 'expense');
     }
 
     let effectiveDto: UpdateExpenseDTO = dto;
@@ -634,7 +668,7 @@ export class FinanceService {
       const dateChanged =
         dto.expense_date !== undefined && dto.expense_date !== existing.expense_date;
       if (dateChanged || dto.invoice_month !== undefined) {
-        const card = this.creditCardRepo.findById(existing.credit_card_id);
+        const card = this.creditCardRepo.findById(existing.credit_card_id, userId);
         if (card) {
           const effectiveDate = dto.expense_date ?? existing.expense_date;
           if (card.brand === 'vr') {
@@ -663,15 +697,15 @@ export class FinanceService {
     }
 
     return runTransaction(() => {
-      const updated = this.expenseRepo.update(id, effectiveDto);
+      const updated = this.expenseRepo.update(userId, id, effectiveDto);
       if (!updated) {
         throw AppError.notFound('Despesa não encontrada', 'EXPENSE_NOT_FOUND');
       }
 
       // Remove lançamento anterior e recria apenas se estiver paga e não pertencer a cartão (RN-005)
-      this.cashTransactionRepo.deleteByReference('expense', id);
+      this.cashTransactionRepo.deleteByReference(userId, 'expense', id);
       if (updated.payment_status === 'paid' && !updated.credit_card_id) {
-        this.cashTransactionRepo.create({
+        this.cashTransactionRepo.create(userId, {
           transaction_type: 'outflow',
           amount_cents: updated.amount_cents,
           transaction_date: updated.expense_date,
@@ -685,55 +719,60 @@ export class FinanceService {
     }, this.db);
   }
 
-  deleteExpense(id: string, scope: DeleteRecurrenceScope = 'single'): void {
-    const existing = this.expenseRepo.findById(id);
+  deleteExpense(userId: string, id: string, scope: DeleteRecurrenceScope = 'single'): void {
+    const existing = this.expenseRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Despesa não encontrada', 'EXPENSE_NOT_FOUND');
     }
 
     runTransaction(() => {
       if (scope === 'all' && existing.recurrence_rule_id) {
-        const occurrences = this.expenseRepo.findByRuleId(existing.recurrence_rule_id);
+        const occurrences = this.expenseRepo.findByRuleId(userId, existing.recurrence_rule_id);
         for (const occ of occurrences) {
-          this.cashTransactionRepo.deleteByReference('expense', occ.id);
+          this.cashTransactionRepo.deleteByReference(userId, 'expense', occ.id);
         }
-        this.expenseRepo.deleteByRuleId(existing.recurrence_rule_id);
-        this.recurringRuleRepo.deleteById(existing.recurrence_rule_id);
+        this.expenseRepo.deleteByRuleId(userId, existing.recurrence_rule_id);
+        this.recurringRuleRepo.deleteById(userId, existing.recurrence_rule_id);
         return;
       }
 
       if (scope === 'future' && existing.recurrence_rule_id) {
         const targetMonth = existing.occurrence_month ?? existing.expense_date.slice(0, 7);
-        const occurrences = this.expenseRepo.findByRuleId(existing.recurrence_rule_id);
+        const occurrences = this.expenseRepo.findByRuleId(userId, existing.recurrence_rule_id);
         for (const occ of occurrences) {
           if (
             occ.id === existing.id ||
             (occ.occurrence_month !== null && occ.occurrence_month >= targetMonth)
           ) {
-            this.cashTransactionRepo.deleteByReference('expense', occ.id);
-            this.expenseRepo.delete(occ.id);
+            this.cashTransactionRepo.deleteByReference(userId, 'expense', occ.id);
+            this.expenseRepo.delete(userId, occ.id);
           }
         }
-        this.truncateRecurringRuleFromMonth(existing.recurrence_rule_id, targetMonth);
+        this.truncateRecurringRuleFromMonth(userId, existing.recurrence_rule_id, targetMonth);
         return;
       }
 
       if (existing.recurrence_rule_id && existing.occurrence_month) {
-        this.recurringRuleRepo.addExclusion(existing.recurrence_rule_id, existing.occurrence_month);
+        this.recurringRuleRepo.addExclusion(
+          userId,
+          existing.recurrence_rule_id,
+          existing.occurrence_month,
+        );
       }
-      this.cashTransactionRepo.deleteByReference('expense', id);
-      this.expenseRepo.delete(id);
+      this.cashTransactionRepo.deleteByReference(userId, 'expense', id);
+      this.expenseRepo.delete(userId, id);
     }, this.db);
   }
 
   // --- Cash Transactions ---
 
-  listTransactions(filters: CashTransactionFilterOptions = {}): CashTransaction[] {
-    this.ensureRecurrencesForRange(filters.startDate, filters.endDate);
+  listTransactions(userId: string, filters: CashTransactionFilterOptions = {}): CashTransaction[] {
+    this.ensureRecurrencesForRange(userId, filters.startDate, filters.endDate);
     if (!filters.startDate && !filters.endDate && !filters.transactionType) {
-      return this.cashTransactionRepo.findAll();
+      return this.cashTransactionRepo.findAll(userId);
     }
     return this.cashTransactionRepo.findByPeriod(
+      userId,
       filters.startDate,
       filters.endDate,
       filters.transactionType,
@@ -743,29 +782,45 @@ export class FinanceService {
   // --- Summary ---
 
   getSummary(
+    userId: string,
     year?: number,
     month?: number,
-    referenceDate: string = new Date().toISOString().slice(0, 10),
+    referenceDate?: string,
+  ): FinanceSummaryResponse;
+  /** @deprecated Legacy overload until DashboardService migrates to userId in Task 5 */
+  getSummary(year?: number, month?: number, referenceDate?: string): FinanceSummaryResponse;
+  getSummary(
+    arg1?: string | number,
+    arg2?: number,
+    arg3?: number | string,
+    arg4?: string,
   ): FinanceSummaryResponse {
+    const hasUserId = typeof arg1 === 'string';
+    const userId = hasUserId ? arg1 : undefined;
+    const year = hasUserId ? arg2 : arg1;
+    const month = hasUserId ? (arg3 as number | undefined) : arg2;
+    const referenceDate =
+      (hasUserId ? arg4 : (arg3 as string | undefined)) ?? new Date().toISOString().slice(0, 10);
+
     const now = new Date();
     const targetYear = year ?? now.getUTCFullYear();
     const targetMonth = month ?? now.getUTCMonth() + 1;
 
-    this.ensureRecurrencesForMonth(targetYear, targetMonth, referenceDate);
+    if (userId) {
+      this.ensureRecurrencesForMonth(userId, targetYear, targetMonth, referenceDate);
+    } else {
+      this.recurrenceMaterializer.ensureForMonth(targetYear, targetMonth, referenceDate);
+    }
 
-    const allIncomes = this.incomeRepo.findAll();
-    const allExpenses = this.expenseRepo.findAll();
+    const allIncomes = userId ? this.incomeRepo.findAll(userId) : this.incomeRepo.findAll();
+    const allExpenses = userId ? this.expenseRepo.findAll(userId) : this.expenseRepo.findAll();
     const paidExpenses = allExpenses.filter((exp) => exp.payment_status === 'paid');
-    const deposits = this.cashTransactionRepo.findByPeriod(
-      undefined,
-      undefined,
-      'investment_deposit',
-    );
-    const withdrawals = this.cashTransactionRepo.findByPeriod(
-      undefined,
-      undefined,
-      'investment_withdrawal',
-    );
+    const deposits = userId
+      ? this.cashTransactionRepo.findByPeriod(userId, undefined, undefined, 'investment_deposit')
+      : this.cashTransactionRepo.findByPeriod(undefined, undefined, 'investment_deposit');
+    const withdrawals = userId
+      ? this.cashTransactionRepo.findByPeriod(userId, undefined, undefined, 'investment_withdrawal')
+      : this.cashTransactionRepo.findByPeriod(undefined, undefined, 'investment_withdrawal');
 
     const effectiveIncomes = allIncomes.filter((inc) => inc.received_date <= referenceDate);
     const effectivePaidExpenses = paidExpenses.filter((exp) => exp.expense_date <= referenceDate);
@@ -823,7 +878,7 @@ export class FinanceService {
       }
     }
 
-    const openInvoicesTotalCents = this.invoiceRepo.sumAllPendingCreditCardExpenses();
+    const openInvoicesTotalCents = this.invoiceRepo.sumAllPendingCreditCardExpenses(userId);
 
     return {
       available_cash: availableCash,
@@ -835,7 +890,7 @@ export class FinanceService {
     };
   }
 
-  getExpenseAnalytics(filter: ExpenseAnalyticsFilter): ExpenseAnalyticsResponse {
+  getExpenseAnalytics(userId: string, filter: ExpenseAnalyticsFilter): ExpenseAnalyticsResponse {
     const { mode, year } = filter;
     const monthNum = mode === 'month' ? (filter.month ?? 1) : undefined;
     const targetMonth = monthNum ? `${year}-${String(monthNum).padStart(2, '0')}` : null;
@@ -855,8 +910,8 @@ export class FinanceService {
           c.color AS category_color,
           CAST(COALESCE(SUM(e.amount_cents), 0) AS INTEGER) AS total_cents
         FROM expenses e
-        LEFT JOIN financial_categories c ON c.id = e.category_id
-        WHERE ${whereClause}
+        LEFT JOIN financial_categories c ON c.id = e.category_id AND c.user_id = e.user_id
+        WHERE e.user_id = ? AND ${whereClause}
         GROUP BY
           month,
           COALESCE(e.category_id, 'uncategorized'),
@@ -865,7 +920,7 @@ export class FinanceService {
         ORDER BY month ASC, total_cents DESC
       `,
       )
-      .all(param) as Array<{
+      .all(userId, param) as Array<{
       month: string;
       category_id: string;
       category_name: string;

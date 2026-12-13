@@ -6,6 +6,7 @@ export type FixedIncomeIndexer = 'cdi' | 'selic' | 'ipca' | 'prefixado';
 
 export interface FixedIncomeInvestment {
   id: string;
+  user_id?: string | null;
   name: string;
   institution: string | null;
   product_type: FixedIncomeProductType;
@@ -33,41 +34,44 @@ export interface CreateFixedIncomeDTO {
   notes?: string | null;
 }
 
+const FIXED_INCOME_SELECT_COLUMNS =
+  'id, user_id, name, institution, product_type, indexer, rate_value, principal_cents, application_date, maturity_date, notes, status, created_at, updated_at';
+
 export class FixedIncomeRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  findAll(): FixedIncomeInvestment[] {
+  findAll(userId: string): FixedIncomeInvestment[] {
     const stmt = this.db.prepare(`
-      SELECT id, name, institution, product_type, indexer, rate_value, principal_cents,
-             application_date, maturity_date, notes, status, created_at, updated_at
+      SELECT ${FIXED_INCOME_SELECT_COLUMNS}
       FROM fixed_income_investments
+      WHERE user_id = ?
       ORDER BY application_date DESC, created_at DESC
     `);
-    return stmt.all() as unknown as FixedIncomeInvestment[];
+    return stmt.all(userId) as unknown as FixedIncomeInvestment[];
   }
 
-  findById(id: string): FixedIncomeInvestment | null {
+  findById(userId: string, id: string): FixedIncomeInvestment | null {
     const stmt = this.db.prepare(`
-      SELECT id, name, institution, product_type, indexer, rate_value, principal_cents,
-             application_date, maturity_date, notes, status, created_at, updated_at
+      SELECT ${FIXED_INCOME_SELECT_COLUMNS}
       FROM fixed_income_investments
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
-    const row = stmt.get(id) as unknown as FixedIncomeInvestment | undefined;
+    const row = stmt.get(id, userId) as unknown as FixedIncomeInvestment | undefined;
     return row ?? null;
   }
 
-  create(dto: CreateFixedIncomeDTO): FixedIncomeInvestment {
+  create(userId: string, dto: CreateFixedIncomeDTO): FixedIncomeInvestment {
     const id = dto.id ?? randomUUID();
     const stmt = this.db.prepare(`
       INSERT INTO fixed_income_investments (
-        id, name, institution, product_type, indexer, rate_value,
+        id, user_id, name, institution, product_type, indexer, rate_value,
         principal_cents, application_date, maturity_date, notes
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       id,
+      userId,
       dto.name,
       dto.institution ?? null,
       dto.product_type,
@@ -79,31 +83,31 @@ export class FixedIncomeRepository {
       dto.notes ?? null,
     );
 
-    const created = this.findById(id);
+    const created = this.findById(userId, id);
     if (!created) {
       throw new Error('Falha ao criar investimento de renda fixa');
     }
     return created;
   }
 
-  delete(id: string): boolean {
-    const stmt = this.db.prepare(`DELETE FROM fixed_income_investments WHERE id = ?`);
-    const res = stmt.run(id);
+  delete(userId: string, id: string): boolean {
+    const stmt = this.db.prepare(`DELETE FROM fixed_income_investments WHERE id = ? AND user_id = ?`);
+    const res = stmt.run(id, userId);
     return Number(res.changes) > 0;
   }
 
-  getSetting(key: string): string | null {
-    const stmt = this.db.prepare(`SELECT value FROM settings WHERE key = ?`);
-    const row = stmt.get(key) as { value: string } | undefined;
+  getSetting(userId: string, key: string): string | null {
+    const stmt = this.db.prepare(`SELECT value FROM user_settings WHERE user_id = ? AND key = ?`);
+    const row = stmt.get(userId, key) as { value: string } | undefined;
     return row?.value ?? null;
   }
 
-  setSetting(key: string, value: string): void {
+  setSetting(userId: string, key: string, value: string): void {
     const stmt = this.db.prepare(`
-      INSERT INTO settings (key, value, updated_at)
-      VALUES (?, ?, datetime('now'))
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')
+      INSERT INTO user_settings (user_id, key, value, updated_at)
+      VALUES (?, ?, ?, datetime('now'))
+      ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')
     `);
-    stmt.run(key, value);
+    stmt.run(userId, key, value);
   }
 }

@@ -1,104 +1,45 @@
-import crypto from 'node:crypto';
 import { AppError } from '../../../core/errors/app-error.js';
+import type { RegistrationMode } from '../../auth/types/index.js';
 import { SettingsRepository } from '../repositories/settings.repository.js';
 
-export const SETTING_KEYS = {
-  LOCAL_PIN_HASH: 'local_pin_hash',
-  REQUIRE_PIN_ON_STARTUP: 'require_pin_on_startup',
+export const SYSTEM_SETTING_KEYS = {
   ALLOWED_ORIGINS: 'allowed_origins',
-  APP_CURRENCY: 'app_currency',
+  REGISTRATION_MODE: 'registration_mode',
 } as const;
 
-export interface PublicSettings {
-  hasPin: boolean;
-  requirePinOnStartup: boolean;
-  allowedOrigins: string[];
+export const USER_SETTING_KEYS = {
+  APP_CURRENCY: 'app_currency',
+  CDI_ANNUAL_RATE: 'cdi_annual_rate',
+} as const;
+
+export const DEFAULT_APP_CURRENCY = 'BRL';
+export const DEFAULT_CDI_ANNUAL_RATE = 14.15;
+
+export interface UserSettings {
   appCurrency: string;
+  cdiAnnualRate: number;
 }
 
-export interface UpdateSettingsInput {
-  requirePinOnStartup?: boolean;
-  allowedOrigins?: string[];
+export interface SystemSettings {
+  allowedOrigins: string[];
+  registrationMode: RegistrationMode;
+}
+
+export interface UpdateUserSettingsInput {
   appCurrency?: string;
+  cdiAnnualRate?: number;
+}
+
+export interface UpdateSystemSettingsInput {
+  allowedOrigins?: string[];
+  registrationMode?: RegistrationMode;
 }
 
 export class SettingsService {
   constructor(private readonly repository = new SettingsRepository()) {}
 
-  hashPin(pin: string): string {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const hash = crypto.createHash('sha256').update(`${salt}:${pin}`).digest('hex');
-    return `${salt}:${hash}`;
-  }
-
-  verifyPinHash(pin: string, storedHash: string): boolean {
-    const parts = storedHash.split(':');
-    if (parts.length !== 2) {
-      return false;
-    }
-    const [salt, expectedHex] = parts;
-    if (!salt || !expectedHex) {
-      return false;
-    }
-
-    const computedHex = crypto.createHash('sha256').update(`${salt}:${pin}`).digest('hex');
-    const expectedBuf = Buffer.from(expectedHex, 'hex');
-    const computedBuf = Buffer.from(computedHex, 'hex');
-
-    if (expectedBuf.length !== computedBuf.length) {
-      return false;
-    }
-
-    return crypto.timingSafeEqual(expectedBuf, computedBuf);
-  }
-
-  isPinConfigured(): boolean {
-    const hash = this.repository.get(SETTING_KEYS.LOCAL_PIN_HASH);
-    return typeof hash === 'string' && hash.trim().length > 0;
-  }
-
-  verifyPin(pin: string): boolean {
-    const storedHash = this.repository.get(SETTING_KEYS.LOCAL_PIN_HASH);
-    if (!storedHash) {
-      return false;
-    }
-    return this.verifyPinHash(pin, storedHash);
-  }
-
-  setPin(newPin: string, currentPin?: string): void {
-    const trimmed = newPin.trim();
-    if (!/^\d{4,12}$/.test(trimmed)) {
-      throw AppError.badRequest(
-        'O PIN local deve conter entre 4 e 12 dígitos numéricos.',
-        'INVALID_PIN_FORMAT',
-      );
-    }
-
-    if (this.isPinConfigured()) {
-      if (!currentPin || !this.verifyPin(currentPin)) {
-        throw AppError.unauthorized('PIN atual inválido ou não informado.', 'INVALID_PIN');
-      }
-    }
-
-    const hash = this.hashPin(trimmed);
-    this.repository.set(SETTING_KEYS.LOCAL_PIN_HASH, hash);
-  }
-
-  removePin(currentPin: string): void {
-    if (!this.isPinConfigured()) {
-      return;
-    }
-
-    if (!currentPin || !this.verifyPin(currentPin)) {
-      throw AppError.unauthorized('PIN atual inválido ou não informado.', 'INVALID_PIN');
-    }
-
-    this.repository.delete(SETTING_KEYS.LOCAL_PIN_HASH);
-    this.repository.set(SETTING_KEYS.REQUIRE_PIN_ON_STARTUP, 'false');
-  }
-
   getAllowedOrigins(): string[] {
-    const raw = this.repository.get(SETTING_KEYS.ALLOWED_ORIGINS);
+    const raw = this.repository.getSystem(SYSTEM_SETTING_KEYS.ALLOWED_ORIGINS);
     if (!raw) {
       return [];
     }
@@ -108,56 +49,74 @@ export class SettingsService {
       .filter((item) => item.length > 0);
   }
 
-  getPublicSettings(): PublicSettings {
-    const all = this.repository.getAll();
-    const hasPin = Boolean(all[SETTING_KEYS.LOCAL_PIN_HASH]?.trim());
-    const requirePinOnStartup =
-      hasPin && all[SETTING_KEYS.REQUIRE_PIN_ON_STARTUP] === 'true';
-    const allowedOriginsRaw = all[SETTING_KEYS.ALLOWED_ORIGINS] ?? '';
-    const allowedOrigins = allowedOriginsRaw
-      .split(',')
-      .map((item) => item.trim())
-      .filter((item) => item.length > 0);
-    const appCurrency = all[SETTING_KEYS.APP_CURRENCY] || 'BRL';
+  getRegistrationMode(): RegistrationMode {
+    const raw = this.repository.getSystem(SYSTEM_SETTING_KEYS.REGISTRATION_MODE);
+    return raw === 'admin_only' ? 'admin_only' : 'open';
+  }
 
+  getSystemSettings(): SystemSettings {
     return {
-      hasPin,
-      requirePinOnStartup,
-      allowedOrigins,
-      appCurrency,
+      allowedOrigins: this.getAllowedOrigins(),
+      registrationMode: this.getRegistrationMode(),
     };
   }
 
-  updateSettings(input: UpdateSettingsInput): PublicSettings {
-    if (input.requirePinOnStartup !== undefined) {
-      if (input.requirePinOnStartup && !this.isPinConfigured()) {
-        throw AppError.badRequest(
-          'Configure um PIN local antes de exigir PIN ao iniciar.',
-          'PIN_NOT_CONFIGURED',
-        );
-      }
-      this.repository.set(
-        SETTING_KEYS.REQUIRE_PIN_ON_STARTUP,
-        input.requirePinOnStartup ? 'true' : 'false',
-      );
-    }
-
+  updateSystemSettings(input: UpdateSystemSettingsInput): SystemSettings {
     if (input.allowedOrigins !== undefined) {
       const normalized = input.allowedOrigins
         .map((origin) => origin.trim())
         .filter((origin) => origin.length > 0)
         .join(',');
-      this.repository.set(SETTING_KEYS.ALLOWED_ORIGINS, normalized);
+      this.repository.setSystem(SYSTEM_SETTING_KEYS.ALLOWED_ORIGINS, normalized);
     }
 
+    if (input.registrationMode !== undefined) {
+      this.repository.setSystem(SYSTEM_SETTING_KEYS.REGISTRATION_MODE, input.registrationMode);
+    }
+
+    return this.getSystemSettings();
+  }
+
+  getUserSettings(userId: string): UserSettings {
+    const all = this.repository.getAllUser(userId);
+    const appCurrency = all[USER_SETTING_KEYS.APP_CURRENCY] || DEFAULT_APP_CURRENCY;
+    const rawCdi = all[USER_SETTING_KEYS.CDI_ANNUAL_RATE];
+    const parsedCdi = rawCdi !== undefined ? Number(rawCdi) : NaN;
+    const cdiAnnualRate =
+      Number.isFinite(parsedCdi) && parsedCdi > 0 ? parsedCdi : DEFAULT_CDI_ANNUAL_RATE;
+
+    return {
+      appCurrency,
+      cdiAnnualRate,
+    };
+  }
+
+  updateUserSettings(userId: string, input: UpdateUserSettingsInput): UserSettings {
     if (input.appCurrency !== undefined) {
       const currency = input.appCurrency.trim().toUpperCase();
       if (!/^[A-Z]{3}$/.test(currency)) {
-        throw AppError.badRequest('Código de moeda inválido (ex: BRL, USD).', 'INVALID_CURRENCY');
+        throw AppError.badRequest(
+          'Código de moeda inválido (ex: BRL, USD).',
+          'INVALID_CURRENCY',
+        );
       }
-      this.repository.set(SETTING_KEYS.APP_CURRENCY, currency);
+      this.repository.setUser(userId, USER_SETTING_KEYS.APP_CURRENCY, currency);
     }
 
-    return this.getPublicSettings();
+    if (input.cdiAnnualRate !== undefined) {
+      if (!Number.isFinite(input.cdiAnnualRate) || input.cdiAnnualRate <= 0 || input.cdiAnnualRate > 200) {
+        throw AppError.badRequest(
+          'Taxa CDI anual deve estar entre 0 e 200.',
+          'INVALID_CDI_RATE',
+        );
+      }
+      this.repository.setUser(
+        userId,
+        USER_SETTING_KEYS.CDI_ANNUAL_RATE,
+        String(input.cdiAnnualRate),
+      );
+    }
+
+    return this.getUserSettings(userId);
   }
 }

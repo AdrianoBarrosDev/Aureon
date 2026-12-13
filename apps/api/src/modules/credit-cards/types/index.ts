@@ -8,6 +8,7 @@ export type InvoiceAlertStatus = 'paid' | 'overdue' | 'due_soon' | 'open';
 
 export interface CreditCard {
   id: string;
+  user_id?: string | null;
   name: string;
   brand: CreditCardBrand;
   last_four: string;
@@ -23,6 +24,7 @@ export interface CreditCard {
 
 export interface CreditCardInvoice {
   id: string;
+  user_id?: string | null;
   credit_card_id: string;
   competence_month: string; // YYYY-MM
   closing_date: string; // YYYY-MM-DD

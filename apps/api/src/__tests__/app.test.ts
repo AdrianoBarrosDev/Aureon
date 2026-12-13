@@ -5,10 +5,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../app.js';
 import { createDatabaseConnection, setDatabase, closeDatabase } from '../database/connection.js';
+import { runMigrations } from '../database/migrator.js';
 
 describe('Express App & Healthcheck', () => {
   beforeEach(() => {
     const db = createDatabaseConnection(':memory:');
+    runMigrations(db);
     setDatabase(db);
   });
 
@@ -41,6 +43,22 @@ describe('Express App & Healthcheck', () => {
     });
   });
 
+  it('rotas privadas devem retornar 401 AUTH_REQUIRED sem sessão autenticada', async () => {
+    const app = createApp();
+
+    const settingsRes = await request(app).get('/api/v1/settings');
+    expect(settingsRes.status).toBe(401);
+    expect(settingsRes.body.error.code).toBe('AUTH_REQUIRED');
+
+    const financeRes = await request(app).get('/api/v1/finance/categories');
+    expect(financeRes.status).toBe(401);
+    expect(financeRes.body.error.code).toBe('AUTH_REQUIRED');
+
+    const usersRes = await request(app).get('/api/v1/users');
+    expect(usersRes.status).toBe(401);
+    expect(usersRes.body.error.code).toBe('AUTH_REQUIRED');
+  });
+
   it('deve retornar 404 formatado no contrato padrão para rota inexistente', async () => {
     const app = createApp();
     const res = await request(app).get('/api/v1/nao-existe');
@@ -54,7 +72,10 @@ describe('Express App & Healthcheck', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aureon-web-dist-'));
     const assetsDir = path.join(tmpDir, 'assets');
     fs.mkdirSync(assetsDir, { recursive: true });
-    fs.writeFileSync(path.join(tmpDir, 'index.html'), '<!doctype html><html><body>AUREON SPA</body></html>');
+    fs.writeFileSync(
+      path.join(tmpDir, 'index.html'),
+      '<!doctype html><html><body>AUREON SPA</body></html>',
+    );
     fs.writeFileSync(path.join(assetsDir, 'index-abcd1234.js'), 'console.log("aureon");');
 
     try {

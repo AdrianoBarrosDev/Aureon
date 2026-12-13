@@ -27,36 +27,50 @@ export interface UpdateCreditCardDTO {
   color?: string;
 }
 
+const CREDIT_CARD_SELECT_COLUMNS =
+  'id, user_id, name, brand, last_four, limit_cents, initial_balance_cents, closing_day, due_day, recharge_day, color, created_at, updated_at';
+
 export class CreditCardRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  findAll(): CreditCard[] {
+  findAll(userId: string): CreditCard[] {
     const stmt = this.db.prepare(`
-      SELECT id, name, brand, last_four, limit_cents, initial_balance_cents, closing_day, due_day, recharge_day, color, created_at, updated_at
+      SELECT ${CREDIT_CARD_SELECT_COLUMNS}
       FROM credit_cards
+      WHERE user_id = ?
       ORDER BY created_at ASC
     `);
-    return stmt.all() as unknown as CreditCard[];
+    return stmt.all(userId) as unknown as CreditCard[];
   }
 
-  findById(id: string): CreditCard | null {
-    const stmt = this.db.prepare(`
-      SELECT id, name, brand, last_four, limit_cents, initial_balance_cents, closing_day, due_day, recharge_day, color, created_at, updated_at
+  findById(id: string, userId?: string): CreditCard | null {
+    const stmt =
+      userId !== undefined
+        ? this.db.prepare(`
+      SELECT ${CREDIT_CARD_SELECT_COLUMNS}
+      FROM credit_cards
+      WHERE id = ? AND user_id = ?
+    `)
+        : this.db.prepare(`
+      SELECT ${CREDIT_CARD_SELECT_COLUMNS}
       FROM credit_cards
       WHERE id = ?
     `);
-    const result = stmt.get(id) as unknown as CreditCard | undefined;
+    const result = (userId !== undefined ? stmt.get(id, userId) : stmt.get(id)) as unknown as
+      | CreditCard
+      | undefined;
     return result ?? null;
   }
 
-  create(dto: CreateCreditCardDTO): CreditCard {
+  create(userId: string, dto: CreateCreditCardDTO): CreditCard {
     const id = dto.id ?? randomUUID();
     const stmt = this.db.prepare(`
-      INSERT INTO credit_cards (id, name, brand, last_four, limit_cents, initial_balance_cents, closing_day, due_day, recharge_day, color)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO credit_cards (id, user_id, name, brand, last_four, limit_cents, initial_balance_cents, closing_day, due_day, recharge_day, color)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       id,
+      userId,
       dto.name,
       dto.brand ?? 'mastercard',
       dto.last_four,
@@ -68,15 +82,15 @@ export class CreditCardRepository {
       dto.color ?? '#133C2E',
     );
 
-    const created = this.findById(id);
+    const created = this.findById(id, userId);
     if (!created) {
       throw new Error(`Falha ao recuperar cartão recém-criado com id ${id}`);
     }
     return created;
   }
 
-  update(id: string, dto: UpdateCreditCardDTO): CreditCard | null {
-    const existing = this.findById(id);
+  update(userId: string, id: string, dto: UpdateCreditCardDTO): CreditCard | null {
+    const existing = this.findById(id, userId);
     if (!existing) {
       return null;
     }
@@ -93,7 +107,7 @@ export class CreditCardRepository {
           recharge_day = ?,
           color = ?,
           updated_at = datetime('now')
-      WHERE id = ?
+      WHERE id = ? AND user_id = ?
     `);
     stmt.run(
       dto.name ?? existing.name,
@@ -106,14 +120,15 @@ export class CreditCardRepository {
       dto.recharge_day !== undefined ? dto.recharge_day : existing.recharge_day,
       dto.color ?? existing.color,
       id,
+      userId,
     );
 
-    return this.findById(id);
+    return this.findById(id, userId);
   }
 
-  delete(id: string): boolean {
-    const stmt = this.db.prepare('DELETE FROM credit_cards WHERE id = ?');
-    const result = stmt.run(id);
+  delete(userId: string, id: string): boolean {
+    const stmt = this.db.prepare('DELETE FROM credit_cards WHERE id = ? AND user_id = ?');
+    const result = stmt.run(id, userId);
     return Number(result.changes) > 0;
   }
 }

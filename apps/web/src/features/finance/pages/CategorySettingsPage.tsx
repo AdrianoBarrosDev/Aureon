@@ -30,8 +30,6 @@ import { useFinanceMutations } from '../hooks/useFinanceMutations';
 import { financeApi } from '../services/finance-api';
 import type { CategoryType, FinancialCategory } from '../types';
 
-const PROTECTED_IDS = new Set(['cat_exp_other', 'cat_inc_other']);
-
 const PRESET_COLORS = [
   '#EF4444',
   '#F59E0B',
@@ -325,7 +323,7 @@ function CategorySection({
 
       <CategoryList>
         {categories.map((cat) => {
-          const isProtected = PROTECTED_IDS.has(cat.id);
+          const isProtected = Boolean(cat.is_protected);
           const isEditing = editingId === cat.id;
 
           return (

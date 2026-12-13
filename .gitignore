@@ -15,6 +15,7 @@ out/
 # Local databases & persistent storage
 data/
 backups/
+apps/api/src/database/local-migrations/
 *.db
 *.db-wal
 *.db-shm

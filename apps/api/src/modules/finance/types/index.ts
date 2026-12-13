@@ -13,11 +13,17 @@ export type CashTransactionType =
 
 export type ReferenceType = 'income' | 'expense' | 'investment' | 'dividend' | 'manual';
 
+export type FallbackCategoryKey = 'income_other' | 'expense_other';
+
 export interface FinancialCategory {
   id: string;
+  user_id?: string | null;
   name: string;
   category_type: CategoryType;
   color: string | null;
+  is_default?: number;
+  fallback_key?: FallbackCategoryKey | null;
+  is_protected?: boolean;
   created_at: string;
 }
 
@@ -25,6 +31,7 @@ export type DeleteRecurrenceScope = 'single' | 'future' | 'all';
 
 export interface RecurringRule {
   id: string;
+  user_id?: string | null;
   kind: CategoryType;
   description: string;
   amount_cents: number;
@@ -42,6 +49,7 @@ export interface RecurringRule {
 
 export interface Income {
   id: string;
+  user_id?: string | null;
   category_id: string;
   description: string;
   amount_cents: number;
@@ -57,6 +65,7 @@ export interface Income {
 
 export interface Expense {
   id: string;
+  user_id?: string | null;
   category_id: string;
   description: string;
   amount_cents: number;
@@ -78,6 +87,7 @@ export interface Expense {
 
 export interface CashTransaction {
   id: string;
+  user_id?: string | null;
   transaction_type: CashTransactionType;
   amount_cents: number;
   transaction_date: string;

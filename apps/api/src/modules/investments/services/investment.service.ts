@@ -56,23 +56,26 @@ export class InvestmentService {
 
   // --- Assets ---
 
-  listAssets(filters?: AssetFilterOptions): Asset[] {
-    return this.assetRepo.findAll(filters);
+  listAssets(userId: string, filters?: AssetFilterOptions): Asset[] {
+    return this.assetRepo.findAll(userId, filters);
   }
 
-  getAssetById(id: string): {
+  getAssetById(
+    userId: string,
+    id: string,
+  ): {
     asset: Asset;
     position: InvestmentPosition | null;
     latest_price_cents: number | null;
     latest_price_date: string | null;
   } {
-    const asset = this.assetRepo.findById(id);
+    const asset = this.assetRepo.findById(userId, id);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
-    const position = this.positionRepo.findByAssetId(id);
-    const latestPrice = this.priceRepo.findLatestByAssetId(id);
+    const position = this.positionRepo.findByAssetId(userId, id);
+    const latestPrice = this.priceRepo.findLatestByAssetId(userId, id);
 
     return {
       asset,
@@ -82,22 +85,22 @@ export class InvestmentService {
     };
   }
 
-  createAsset(dto: CreateAssetDTO): Asset {
-    const existing = this.assetRepo.findByTicker(dto.ticker);
+  createAsset(userId: string, dto: CreateAssetDTO): Asset {
+    const existing = this.assetRepo.findByTicker(userId, dto.ticker);
     if (existing) {
       throw AppError.conflict(`Ativo com ticker "${dto.ticker.toUpperCase()}" já existe`, 'TICKER_ALREADY_EXISTS');
     }
-    return this.assetRepo.create(dto);
+    return this.assetRepo.create(userId, dto);
   }
 
-  updateAsset(id: string, dto: UpdateAssetDTO): Asset {
-    const existing = this.assetRepo.findById(id);
+  updateAsset(userId: string, id: string, dto: UpdateAssetDTO): Asset {
+    const existing = this.assetRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     if (dto.ticker) {
-      const byTicker = this.assetRepo.findByTicker(dto.ticker);
+      const byTicker = this.assetRepo.findByTicker(userId, dto.ticker);
       if (byTicker && byTicker.id !== id) {
         throw AppError.conflict(
           `Outro ativo já utiliza o ticker "${dto.ticker.toUpperCase()}"`,
@@ -106,21 +109,21 @@ export class InvestmentService {
       }
     }
 
-    const updated = this.assetRepo.update(id, dto);
+    const updated = this.assetRepo.update(userId, id, dto);
     if (!updated) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
     return updated;
   }
 
-  deleteAsset(id: string): void {
-    const existing = this.assetRepo.findById(id);
+  deleteAsset(userId: string, id: string): void {
+    const existing = this.assetRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     try {
-      this.assetRepo.delete(id);
+      this.assetRepo.delete(userId, id);
     } catch (error) {
       const msg = error instanceof Error ? error.message : '';
       if (msg.includes('FOREIGN KEY constraint failed')) {
@@ -135,18 +138,53 @@ export class InvestmentService {
 
   // --- Transactions ---
 
-  listTransactions(filters?: InvestmentTransactionFilterOptions): InvestmentTransactionWithAsset[] {
-    return this.txRepo.findAll(filters);
+  listTransactions(
+    userId: string,
+    filters?: InvestmentTransactionFilterOptions,
+  ): InvestmentTransactionWithAsset[] {
+    return this.txRepo.findAll(userId, filters);
   }
 
-  recordTransaction(input: RecordTransactionInput): RecordTransactionResult {
-    const asset = this.assetRepo.findById(input.asset_id);
+  private recordInvestmentCashTransaction(
+    userId: string,
+    transaction: InvestmentTransaction,
+    ticker: string,
+  ): void {
+    const qty = new Decimal(transaction.quantity);
+    const unitPrice = new Decimal(transaction.unit_price_cents);
+    const fees = new Decimal(transaction.fees_cents);
+
+    const cashAmountCents =
+      transaction.transaction_type === 'buy'
+        ? qty.times(unitPrice).plus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()
+        : qty.times(unitPrice).minus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
+
+    if (cashAmountCents > 0) {
+      this.cashTxRepo.create(userId, {
+        transaction_type:
+          transaction.transaction_type === 'buy'
+            ? 'investment_deposit'
+            : 'investment_withdrawal',
+        amount_cents: cashAmountCents,
+        transaction_date: transaction.transaction_date,
+        description:
+          transaction.transaction_type === 'buy'
+            ? `Compra ${ticker} (${transaction.quantity})`
+            : `Venda ${ticker} (${transaction.quantity})`,
+        reference_type: 'investment',
+        reference_id: transaction.id,
+      });
+    }
+  }
+
+  recordTransaction(userId: string, input: RecordTransactionInput): RecordTransactionResult {
+    const asset = this.assetRepo.findById(userId, input.asset_id);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     return runTransaction(() => {
-      const transaction = this.txRepo.create({
+      const transaction = this.txRepo.create(userId, {
         asset_id: input.asset_id,
         transaction_type: input.transaction_type,
         quantity: input.quantity,
@@ -156,10 +194,10 @@ export class InvestmentService {
         notes: input.notes ?? null,
       });
 
-      const allAssetTx = this.txRepo.findByAssetIdChronological(input.asset_id);
+      const allAssetTx = this.txRepo.findByAssetIdChronological(userId, input.asset_id);
       const calculated = calculatePositionAndAveragePrice(allAssetTx);
 
-      const position = this.positionRepo.upsertPosition({
+      const position = this.positionRepo.upsertPosition(userId, {
         asset_id: input.asset_id,
         quantity: calculated.quantity,
         average_price_cents: calculated.average_price_cents,
@@ -168,31 +206,7 @@ export class InvestmentService {
       });
 
       if (input.record_cash_transaction) {
-        const qty = new Decimal(transaction.quantity);
-        const unitPrice = new Decimal(transaction.unit_price_cents);
-        const fees = new Decimal(transaction.fees_cents);
-
-        const cashAmountCents =
-          transaction.transaction_type === 'buy'
-            ? qty.times(unitPrice).plus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()
-            : qty.times(unitPrice).minus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
-
-        if (cashAmountCents > 0) {
-          this.cashTxRepo.create({
-            transaction_type:
-              transaction.transaction_type === 'buy'
-                ? 'investment_deposit'
-                : 'investment_withdrawal',
-            amount_cents: cashAmountCents,
-            transaction_date: transaction.transaction_date,
-            description:
-              transaction.transaction_type === 'buy'
-                ? `Compra ${asset.ticker} (${transaction.quantity})`
-                : `Venda ${asset.ticker} (${transaction.quantity})`,
-            reference_type: 'investment',
-            reference_id: transaction.id,
-          });
-        }
+        this.recordInvestmentCashTransaction(userId, transaction, asset.ticker);
       }
 
       return { transaction, position };
@@ -200,29 +214,30 @@ export class InvestmentService {
   }
 
   updateTransaction(
+    userId: string,
     id: string,
     input: { transaction_date?: string; fees_cents?: number; notes?: string | null },
   ): { transaction: InvestmentTransaction; position: InvestmentPosition } {
-    const existing = this.txRepo.findById(id);
+    const existing = this.txRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
     }
 
-    const asset = this.assetRepo.findById(existing.asset_id);
+    const asset = this.assetRepo.findById(userId, existing.asset_id);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     return runTransaction(() => {
-      const updated = this.txRepo.update(id, input);
+      const updated = this.txRepo.update(userId, id, input);
       if (!updated) {
         throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
       }
 
-      const chronologicalTx = this.txRepo.findByAssetIdChronological(existing.asset_id);
+      const chronologicalTx = this.txRepo.findByAssetIdChronological(userId, existing.asset_id);
       const calculated = calculatePositionAndAveragePrice(chronologicalTx);
 
-      const position = this.positionRepo.upsertPosition({
+      const position = this.positionRepo.upsertPosition(userId, {
         asset_id: existing.asset_id,
         quantity: calculated.quantity,
         average_price_cents: calculated.average_price_cents,
@@ -231,52 +246,33 @@ export class InvestmentService {
       });
 
       const hadCashTx = this.db
-        .prepare(`SELECT id FROM cash_transactions WHERE reference_type = 'investment' AND reference_id = ? LIMIT 1`)
-        .get(id) as { id: string } | undefined;
+        .prepare(
+          `SELECT id FROM cash_transactions WHERE user_id = ? AND reference_type = 'investment' AND reference_id = ? LIMIT 1`,
+        )
+        .get(userId, id) as { id: string } | undefined;
 
       if (hadCashTx) {
-        this.cashTxRepo.deleteByReference('investment', id);
-        const qty = new Decimal(updated.quantity);
-        const unitPrice = new Decimal(updated.unit_price_cents);
-        const fees = new Decimal(updated.fees_cents);
-        const cashAmountCents =
-          updated.transaction_type === 'buy'
-            ? qty.times(unitPrice).plus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber()
-            : qty.times(unitPrice).minus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
-
-        if (cashAmountCents > 0) {
-          this.cashTxRepo.create({
-            transaction_type:
-              updated.transaction_type === 'buy' ? 'investment_deposit' : 'investment_withdrawal',
-            amount_cents: cashAmountCents,
-            transaction_date: updated.transaction_date,
-            description:
-              updated.transaction_type === 'buy'
-                ? `Compra ${asset.ticker} (${updated.quantity})`
-                : `Venda ${asset.ticker} (${updated.quantity})`,
-            reference_type: 'investment',
-            reference_id: updated.id,
-          });
-        }
+        this.cashTxRepo.deleteByReference(userId, 'investment', id);
+        this.recordInvestmentCashTransaction(userId, updated, asset.ticker);
       }
 
       return { transaction: updated, position };
     }, this.db);
   }
 
-  deleteTransaction(id: string): { deleted: boolean; position: InvestmentPosition } {
-    const existing = this.txRepo.findById(id);
+  deleteTransaction(userId: string, id: string): { deleted: boolean; position: InvestmentPosition } {
+    const existing = this.txRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
     }
 
     return runTransaction(() => {
-      this.txRepo.delete(id);
+      this.txRepo.delete(userId, id);
 
-      const remainingTx = this.txRepo.findByAssetIdChronological(existing.asset_id);
+      const remainingTx = this.txRepo.findByAssetIdChronological(userId, existing.asset_id);
       const calculated = calculatePositionAndAveragePrice(remainingTx);
 
-      const position = this.positionRepo.upsertPosition({
+      const position = this.positionRepo.upsertPosition(userId, {
         asset_id: existing.asset_id,
         quantity: calculated.quantity,
         average_price_cents: calculated.average_price_cents,
@@ -284,7 +280,7 @@ export class InvestmentService {
         realized_pnl_cents: calculated.realized_pnl_cents,
       });
 
-      this.cashTxRepo.deleteByReference('investment', id);
+      this.cashTxRepo.deleteByReference(userId, 'investment', id);
 
       return { deleted: true, position };
     }, this.db);
@@ -292,10 +288,10 @@ export class InvestmentService {
 
   // --- Portfolio ---
 
-  getPortfolio(): PortfolioResponse {
-    const allPositions = this.positionRepo.findAll();
-    const assets = this.assetRepo.findAll();
-    const latestPrices = this.priceRepo.findLatestForAllAssets();
+  getPortfolio(userId: string): PortfolioResponse {
+    const allPositions = this.positionRepo.findAll(userId);
+    const assets = this.assetRepo.findAll(userId);
+    const latestPrices = this.priceRepo.findLatestForAllAssets(userId);
 
     const assetMap = new Map(assets.map((a) => [a.id, a]));
     const priceMap = new Map(latestPrices.map((p) => [p.asset_id, p]));

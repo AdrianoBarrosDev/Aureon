@@ -13,7 +13,14 @@ export interface UpsertAssetPriceDTO {
 export class AssetPriceRepository {
   constructor(private readonly db: DatabaseSync) {}
 
-  upsertPrice(dto: UpsertAssetPriceDTO): AssetPrice {
+  upsertPrice(userId: string, dto: UpsertAssetPriceDTO): AssetPrice {
+    const ownsAsset = this.db
+      .prepare('SELECT 1 FROM assets WHERE id = ? AND user_id = ?')
+      .get(dto.asset_id, userId);
+    if (!ownsAsset) {
+      throw new Error(`Ativo ${dto.asset_id} não pertence ao usuário`);
+    }
+
     const id = dto.id ?? randomUUID();
     const source: PriceSource = dto.source ?? 'manual';
 
@@ -26,66 +33,74 @@ export class AssetPriceRepository {
     `);
     stmt.run(id, dto.asset_id, dto.price_cents, dto.reference_date, source);
 
-    const saved = this.findByAssetAndDate(dto.asset_id, dto.reference_date);
+    const saved = this.findByAssetAndDate(userId, dto.asset_id, dto.reference_date);
     if (!saved) {
       throw new Error(`Falha ao recuperar cotação salva para ativo ${dto.asset_id}`);
     }
     return saved;
   }
 
-  findByAssetAndDate(assetId: string, referenceDate: string): AssetPrice | null {
-    const stmt = this.db.prepare(`
-      SELECT id, asset_id, price_cents, reference_date, source, created_at
-      FROM asset_prices
-      WHERE asset_id = ? AND reference_date = ?
-    `);
-    const result = stmt.get(assetId, referenceDate) as unknown as AssetPrice | undefined;
-    return result ?? null;
-  }
-
-  findLatestByAssetId(assetId: string): AssetPrice | null {
-    const stmt = this.db.prepare(`
-      SELECT id, asset_id, price_cents, reference_date, source, created_at
-      FROM asset_prices
-      WHERE asset_id = ?
-      ORDER BY reference_date DESC, created_at DESC
-      LIMIT 1
-    `);
-    const result = stmt.get(assetId) as unknown as AssetPrice | undefined;
-    return result ?? null;
-  }
-
-  findLatestForAllAssets(): AssetPrice[] {
+  findByAssetAndDate(userId: string, assetId: string, referenceDate: string): AssetPrice | null {
     const stmt = this.db.prepare(`
       SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
       FROM asset_prices ap
-      INNER JOIN (
-        SELECT asset_id, MAX(reference_date) AS max_date
-        FROM asset_prices
-        GROUP BY asset_id
-      ) latest ON ap.asset_id = latest.asset_id AND ap.reference_date = latest.max_date
+      INNER JOIN assets a ON a.id = ap.asset_id
+      WHERE a.user_id = ? AND ap.asset_id = ? AND ap.reference_date = ?
     `);
-    return stmt.all() as unknown as AssetPrice[];
+    const result = stmt.get(userId, assetId, referenceDate) as unknown as AssetPrice | undefined;
+    return result ?? null;
   }
 
-  findHistoryByAssetId(assetId: string, limit?: number): AssetPrice[] {
+  findLatestByAssetId(userId: string, assetId: string): AssetPrice | null {
+    const stmt = this.db.prepare(`
+      SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
+      FROM asset_prices ap
+      INNER JOIN assets a ON a.id = ap.asset_id
+      WHERE a.user_id = ? AND ap.asset_id = ?
+      ORDER BY ap.reference_date DESC, ap.created_at DESC
+      LIMIT 1
+    `);
+    const result = stmt.get(userId, assetId) as unknown as AssetPrice | undefined;
+    return result ?? null;
+  }
+
+  findLatestForAllAssets(userId: string): AssetPrice[] {
+    const stmt = this.db.prepare(`
+      SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
+      FROM asset_prices ap
+      INNER JOIN assets a ON a.id = ap.asset_id
+      INNER JOIN (
+        SELECT ap2.asset_id, MAX(ap2.reference_date) AS max_date
+        FROM asset_prices ap2
+        INNER JOIN assets a2 ON a2.id = ap2.asset_id
+        WHERE a2.user_id = ?
+        GROUP BY ap2.asset_id
+      ) latest ON ap.asset_id = latest.asset_id AND ap.reference_date = latest.max_date
+      WHERE a.user_id = ?
+    `);
+    return stmt.all(userId, userId) as unknown as AssetPrice[];
+  }
+
+  findHistoryByAssetId(userId: string, assetId: string, limit?: number): AssetPrice[] {
     if (limit !== undefined) {
       const stmt = this.db.prepare(`
-        SELECT id, asset_id, price_cents, reference_date, source, created_at
-        FROM asset_prices
-        WHERE asset_id = ?
-        ORDER BY reference_date ASC, created_at ASC
+        SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
+        FROM asset_prices ap
+        INNER JOIN assets a ON a.id = ap.asset_id
+        WHERE a.user_id = ? AND ap.asset_id = ?
+        ORDER BY ap.reference_date ASC, ap.created_at ASC
         LIMIT ?
       `);
-      return stmt.all(assetId, limit) as unknown as AssetPrice[];
+      return stmt.all(userId, assetId, limit) as unknown as AssetPrice[];
     }
 
     const stmt = this.db.prepare(`
-      SELECT id, asset_id, price_cents, reference_date, source, created_at
-      FROM asset_prices
-      WHERE asset_id = ?
-      ORDER BY reference_date ASC, created_at ASC
+      SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
+      FROM asset_prices ap
+      INNER JOIN assets a ON a.id = ap.asset_id
+      WHERE a.user_id = ? AND ap.asset_id = ?
+      ORDER BY ap.reference_date ASC, ap.created_at ASC
     `);
-    return stmt.all(assetId) as unknown as AssetPrice[];
+    return stmt.all(userId, assetId) as unknown as AssetPrice[];
   }
 }
