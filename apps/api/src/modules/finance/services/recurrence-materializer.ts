@@ -159,7 +159,7 @@ export class RecurrenceMaterializer {
             credit_card_id: rule.credit_card_id ?? null,
             notes: rule.notes,
           });
-          if (isDueOrPast) {
+          if (isDueOrPast && !rule.credit_card_id) {
             this.cashTransactionRepo.create(ruleUserId, {
               transaction_type: 'inflow',
               amount_cents: created.amount_cents,

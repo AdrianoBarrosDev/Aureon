@@ -1107,11 +1107,15 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
       .set('Cookie', admin.cookie);
     expect(summaryBefore.status).toBe(200);
     const cashBefore = summaryBefore.body.data.available_cash.available_cash_cents as number;
+    // Recarga VR (R$ 800,00 no dia 1) NÃO deve somar ao Saldo em Conta (apenas Salário Base = 500000)
+    expect(cashBefore).toBe(500000);
 
     const cardsBefore = await request(app).get('/api/v1/credit-cards').set('Cookie', admin.cookie);
     const vrBalanceBefore = cardsBefore.body.data.cards.find(
       (c: { id: string }) => c.id === vrId,
     ).available_limit_cents as number;
+    // Saldo do cartão VR inclui saldo inicial (120000) + recarga do mês (80000) = 200000
+    expect(vrBalanceBefore).toBe(200000);
 
     // Cadastra despesa de R$ 75,00 no cartão VR
     const expRes = await request(app)

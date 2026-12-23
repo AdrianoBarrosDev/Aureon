@@ -289,15 +289,8 @@ export class CreditCardService {
           amount_cents: card.limit_cents,
           received_date: receivedDate,
         });
+        // Recarga VR é isolada no saldo do cartão VR e não deve gerar entrada no caixa da conta
         this.cashTxRepo.deleteByReference(userId, 'income', currentMonthIncome.id);
-        this.cashTxRepo.create(userId, {
-          transaction_type: 'inflow',
-          amount_cents: card.limit_cents,
-          transaction_date: receivedDate,
-          description,
-          reference_type: 'income',
-          reference_id: currentMonthIncome.id,
-        });
       } else {
         this.recurrenceMaterializer.ensureForMonth(userId, year, month);
       }

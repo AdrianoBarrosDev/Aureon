@@ -214,6 +214,7 @@ export class IncomeRepository {
             ON ct.reference_type = 'income' AND ct.reference_id = i.id AND ct.user_id = i.user_id
           WHERE i.user_id = ?
             AND i.recurrence_rule_id IS NOT NULL
+            AND i.credit_card_id IS NULL
             AND i.received_date <= ?
             AND ct.id IS NULL
         `)
@@ -224,6 +225,7 @@ export class IncomeRepository {
           LEFT JOIN cash_transactions ct
             ON ct.reference_type = 'income' AND ct.reference_id = i.id
           WHERE i.recurrence_rule_id IS NOT NULL
+            AND i.credit_card_id IS NULL
             AND i.received_date <= ?
             AND ct.id IS NULL
         `);

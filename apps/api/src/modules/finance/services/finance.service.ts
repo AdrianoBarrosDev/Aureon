@@ -370,7 +370,7 @@ export class FinanceService {
       });
       const today = new Date().toISOString().slice(0, 10);
       const isFutureRecurring = recurrence !== 'none' && income.received_date > today;
-      if (!isFutureRecurring) {
+      if (!isFutureRecurring && !income.credit_card_id) {
         this.cashTransactionRepo.create(userId, {
           transaction_type: 'inflow',
           amount_cents: income.amount_cents,
@@ -403,7 +403,7 @@ export class FinanceService {
       this.cashTransactionRepo.deleteByReference(userId, 'income', id);
       const today = new Date().toISOString().slice(0, 10);
       const isFutureRecurring = updated.recurrence !== 'none' && updated.received_date > today;
-      if (!isFutureRecurring) {
+      if (!isFutureRecurring && !updated.credit_card_id) {
         this.cashTransactionRepo.create(userId, {
           transaction_type: 'inflow',
           amount_cents: updated.amount_cents,
@@ -812,7 +812,12 @@ export class FinanceService {
       this.recurrenceMaterializer.ensureForMonth(targetYear, targetMonth, referenceDate);
     }
 
-    const vrCardIds = this.creditCardRepo.findVrCardIds(userId);
+    const userCards = userId ? this.creditCardRepo.findAll(userId) : null;
+    const vrCardIds = userCards
+      ? new Set(userCards.filter((card) => card.brand === 'vr').map((card) => card.id))
+      : this.creditCardRepo.findVrCardIds(userId);
+    const isVrIncome = (inc: Income): boolean =>
+      Boolean(inc.credit_card_id && vrCardIds.has(inc.credit_card_id));
     const isVrExpense = (exp: Expense): boolean =>
       Boolean(exp.credit_card_id && vrCardIds.has(exp.credit_card_id));
 
@@ -828,7 +833,9 @@ export class FinanceService {
       ? this.cashTransactionRepo.findByPeriod(userId, undefined, undefined, 'investment_withdrawal')
       : this.cashTransactionRepo.findByPeriod(undefined, undefined, 'investment_withdrawal');
 
-    const effectiveIncomes = allIncomes.filter((inc) => inc.received_date <= referenceDate);
+    const effectiveIncomes = allIncomes.filter(
+      (inc) => inc.received_date <= referenceDate && !isVrIncome(inc),
+    );
     const effectivePaidExpenses = paidExpenses.filter((exp) => exp.expense_date <= referenceDate);
     const effectiveDeposits = deposits.filter((tx) => tx.transaction_date <= referenceDate);
     const effectiveWithdrawals = withdrawals.filter((tx) => tx.transaction_date <= referenceDate);
@@ -884,7 +891,18 @@ export class FinanceService {
       }
     }
 
-    const openInvoicesTotalCents = this.invoiceRepo.sumAllPendingCreditCardExpenses(userId);
+    const openInvoicesTotalCents =
+      userId && userCards
+        ? userCards
+            .filter((card) => card.brand !== 'vr')
+            .reduce((sum, card) => {
+              const currentInvoiceMonth = resolveInvoiceMonthForExpense(
+                referenceDate,
+                card.closing_day ?? 25,
+              );
+              return sum + this.invoiceRepo.sumPendingByCard(userId, card.id, currentInvoiceMonth);
+            }, 0)
+        : this.invoiceRepo.sumAllPendingCreditCardExpenses(userId);
 
     return {
       available_cash: availableCash,

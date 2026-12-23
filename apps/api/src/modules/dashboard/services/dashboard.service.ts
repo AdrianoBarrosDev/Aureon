@@ -262,9 +262,15 @@ export class DashboardService {
     const rawStartDate = this.computeStartDate(period, referenceDate);
 
     const vrCardIds = this.creditCardRepo.findVrCardIds(userId);
-    const allIncomes = this.incomeRepo
-      .findAll(userId)
-      .filter((inc) => inc.received_date <= referenceDate);
+    const allUserIncomes = this.incomeRepo.findAll(userId);
+    const vrIncomeIds = new Set(
+      allUserIncomes
+        .filter((inc) => Boolean(inc.credit_card_id && vrCardIds.has(inc.credit_card_id)))
+        .map((inc) => inc.id),
+    );
+    const allIncomes = allUserIncomes.filter(
+      (inc) => inc.received_date <= referenceDate && !vrIncomeIds.has(inc.id),
+    );
     const allPaidExpenses = this.expenseRepo
       .findAll(userId)
       .filter(
@@ -273,7 +279,11 @@ export class DashboardService {
           exp.expense_date <= referenceDate &&
           !(exp.credit_card_id && vrCardIds.has(exp.credit_card_id)),
       );
-    const allCashTx = this.cashTxRepo.findByPeriod(userId, undefined, referenceDate);
+    const allCashTx = this.cashTxRepo
+      .findByPeriod(userId, undefined, referenceDate)
+      .filter(
+        (t) => !(t.reference_type === 'income' && t.reference_id && vrIncomeIds.has(t.reference_id)),
+      );
     const deposits = allCashTx.filter((t) => t.transaction_type === 'investment_deposit');
     const withdrawals = allCashTx.filter((t) => t.transaction_type === 'investment_withdrawal');
     const allInvTx = this.invTxRepo.findAll(userId, { endDate: referenceDate });

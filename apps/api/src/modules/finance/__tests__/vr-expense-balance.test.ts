@@ -342,4 +342,172 @@ describe('Despesas no Cartão VR vs Saldo em Conta', () => {
       'Cartões VR não possuem fatura para reabertura',
     );
   });
+
+  it('isola a recarga mensal automática do VR apenas no saldo do cartão VR sem somar no Saldo em Conta nem gerar inflow em cash_transactions', () => {
+    const db = getDatabase();
+    const { userId, salaryCategoryId, foodCategoryId } = createTestUser();
+    const financeService = new FinanceService(db);
+    const creditCardService = new CreditCardService(db);
+    const dashboardService = new DashboardService(db);
+
+    const now = new Date();
+    const year = now.getUTCFullYear();
+    const month = now.getUTCMonth() + 1;
+    const currentMonth = `${year}-${String(month).padStart(2, '0')}`;
+    const refAfterRecharge = `${currentMonth}-28`;
+
+    // Receita em conta: R$ 5.000,00
+    financeService.createIncome(userId, {
+      category_id: salaryCategoryId,
+      description: 'Salário',
+      amount_cents: 500_000,
+      received_date: `${currentMonth}-05`,
+    });
+
+    // Cartão VR com saldo inicial R$ 1.500,00 e recarga mensal R$ 950,00 no dia 10 (já vencida em refAfterRecharge)
+    const vrCard = creditCardService.createCard(userId, {
+      name: 'VR Benefício',
+      brand: 'vr',
+      last_four: '5544',
+      limit_cents: 95_000,
+      initial_balance_cents: 150_000,
+      recharge_day: 10,
+    });
+
+    // Antes do dia da recarga (dia 08): VR tem apenas o saldo inicial (150_000) e conta tem 500_000
+    const vrBeforeRecharge = creditCardService
+      .listCards(userId, `${currentMonth}-08`)
+      .cards.find((c) => c.id === vrCard.id)!;
+    expect(vrBeforeRecharge.available_limit_cents).toBe(150_000);
+    expect(
+      financeService.getSummary(userId, year, month, `${currentMonth}-08`).available_cash
+        .available_cash_cents,
+    ).toBe(500_000);
+
+    // Após o dia da recarga (dia 28): VR soma R$ 950,00 (245_000), mas Saldo em Conta continua exatamente R$ 5.000,00
+    const vrAfterRecharge = creditCardService
+      .listCards(userId, refAfterRecharge)
+      .cards.find((c) => c.id === vrCard.id)!;
+    expect(vrAfterRecharge.available_limit_cents).toBe(245_000);
+
+    const summaryAfterRecharge = financeService.getSummary(userId, year, month, refAfterRecharge);
+    expect(summaryAfterRecharge.available_cash.available_cash_cents).toBe(500_000);
+    expect(summaryAfterRecharge.available_cash.total_incomes_cents).toBe(500_000);
+
+    // Dashboard (resumo e evolução) também NÃO soma a recarga VR no caixa nem no patrimônio/contribuições
+    const dashSummary = dashboardService.getSummary(userId, refAfterRecharge);
+    expect(dashSummary.patrimony.cash_balance_cents).toBe(500_000);
+    expect(dashSummary.patrimony.total_patrimony_cents).toBe(500_000);
+
+    const dashEvolution = dashboardService.getEvolution(userId, '30d', refAfterRecharge);
+    const lastPoint = dashEvolution.points[dashEvolution.points.length - 1]!;
+    expect(lastPoint.cash_balance_cents).toBe(500_000);
+    expect(lastPoint.total_patrimony_cents).toBe(500_000);
+    expect(lastPoint.cumulative_contributions_cents).toBe(500_000);
+
+    // Editar valor de recarga do cartão VR atualiza o saldo do VR sem gerar inflow em cash_transactions nem alterar conta
+    creditCardService.updateCard(userId, vrCard.id, { limit_cents: 110_000 });
+
+    const vrAfterUpdate = creditCardService
+      .listCards(userId, refAfterRecharge)
+      .cards.find((c) => c.id === vrCard.id)!;
+    expect(vrAfterUpdate.available_limit_cents).toBe(260_000);
+
+    expect(
+      financeService.getSummary(userId, year, month, refAfterRecharge).available_cash
+        .available_cash_cents,
+    ).toBe(500_000);
+
+    // cash_transactions deve conter APENAS o salário (1 inflow), nunca a recarga VR
+    const inflows = financeService.listTransactions(userId, { transactionType: 'inflow' });
+    expect(inflows).toHaveLength(1);
+    expect(inflows[0]!.description).toBe('Salário');
+
+    // Lançar despesa no VR após a recarga desconta apenas do VR (260_000 -> 240_000), mantendo conta em 500_000
+    financeService.createExpense(userId, {
+      category_id: foodCategoryId,
+      description: 'Supermercado VR',
+      amount_cents: 20_000,
+      expense_date: `${currentMonth}-15`,
+      credit_card_id: vrCard.id,
+    });
+
+    expect(
+      creditCardService.listCards(userId, refAfterRecharge).cards.find((c) => c.id === vrCard.id)!
+        .available_limit_cents,
+    ).toBe(240_000);
+    expect(
+      financeService.getSummary(userId, year, month, refAfterRecharge).available_cash
+        .available_cash_cents,
+    ).toBe(500_000);
+  });
+
+  it('calcula open_invoices_total_cents no Dashboard/Finanças igual à tela de Cartões, ignorando recorrências mensais futuras', () => {
+    const db = getDatabase();
+    const { userId, salaryCategoryId, housingCategoryId } = createTestUser();
+    const financeService = new FinanceService(db);
+    const creditCardService = new CreditCardService(db);
+    const dashboardService = new DashboardService(db);
+
+    const refDate = '2026-07-10';
+
+    // Receita em conta: R$ 5.000,00
+    financeService.createIncome(userId, {
+      category_id: salaryCategoryId,
+      description: 'Salário',
+      amount_cents: 500_000,
+      received_date: '2026-07-05',
+    });
+
+    const card = creditCardService.createCard(userId, {
+      name: 'Nubank Black',
+      brand: 'mastercard',
+      last_four: '4321',
+      limit_cents: 200_000,
+      closing_day: 25,
+      due_day: 5,
+    });
+
+    // Recorrência mensal no cartão: R$ 50,00
+    financeService.createExpense(userId, {
+      category_id: housingCategoryId,
+      description: 'Streaming Mensal',
+      amount_cents: 5_000,
+      expense_date: '2026-07-10',
+      credit_card_id: card.id,
+      recurrence: 'monthly',
+    });
+
+    // Compra parcelada em 3x de R$ 100,00 (total R$ 300,00) -> todas as parcelas pendentes contam
+    financeService.createExpense(userId, {
+      category_id: housingCategoryId,
+      description: 'Monitor 3x',
+      amount_cents: 30_000,
+      expense_date: '2026-07-10',
+      credit_card_id: card.id,
+      installments: 3,
+    });
+
+    // Navega para meses futuros (materializa ocorrências de agosto e setembro da assinatura mensal)
+    creditCardService.getInvoiceDetails(userId, card.id, '2026-08', refDate);
+    creditCardService.getInvoiceDetails(userId, card.id, '2026-09', refDate);
+
+    // Tela de Cartões: 5_000 (assinatura mês atual) + 30_000 (3 parcelas) = 35_000 (ignora agosto e setembro da recorrência)
+    const cardsList = creditCardService.listCards(userId, refDate);
+    expect(cardsList.open_invoices_total_cents).toBe(35_000);
+
+    // Finanças e Dashboard devem retornar o mesmo open_invoices_total_cents (35_000), não 45_000
+    const financeSummary = financeService.getSummary(userId, 2026, 7, refDate);
+    expect(financeSummary.open_invoices_total_cents).toBe(35_000);
+    expect(
+      financeSummary.available_cash.available_cash_cents - financeSummary.open_invoices_total_cents,
+    ).toBe(465_000);
+
+    const dashSummary = dashboardService.getSummary(userId, refDate);
+    expect(dashSummary.monthly_operational.open_invoices_total_cents).toBe(35_000);
+    expect(
+      dashSummary.patrimony.cash_balance_cents -
+        dashSummary.monthly_operational.open_invoices_total_cents,
+    ).toBe(465_000);
+  });
 });
