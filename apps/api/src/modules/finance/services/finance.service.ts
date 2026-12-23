@@ -812,9 +812,15 @@ export class FinanceService {
       this.recurrenceMaterializer.ensureForMonth(targetYear, targetMonth, referenceDate);
     }
 
+    const vrCardIds = this.creditCardRepo.findVrCardIds(userId);
+    const isVrExpense = (exp: Expense): boolean =>
+      Boolean(exp.credit_card_id && vrCardIds.has(exp.credit_card_id));
+
     const allIncomes = userId ? this.incomeRepo.findAll(userId) : this.incomeRepo.findAll();
     const allExpenses = userId ? this.expenseRepo.findAll(userId) : this.expenseRepo.findAll();
-    const paidExpenses = allExpenses.filter((exp) => exp.payment_status === 'paid');
+    const paidExpenses = allExpenses.filter(
+      (exp) => exp.payment_status === 'paid' && !isVrExpense(exp),
+    );
     const deposits = userId
       ? this.cashTransactionRepo.findByPeriod(userId, undefined, undefined, 'investment_deposit')
       : this.cashTransactionRepo.findByPeriod(undefined, undefined, 'investment_deposit');

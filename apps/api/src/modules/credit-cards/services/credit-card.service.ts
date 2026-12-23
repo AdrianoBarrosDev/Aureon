@@ -400,6 +400,12 @@ export class CreditCardService {
     options: { paid_date?: string; create_cash_transaction?: boolean } = {},
   ): CreditCardInvoiceDetails {
     const card = this.assertCardExists(userId, cardId);
+    if (card.brand === 'vr') {
+      throw AppError.badRequest(
+        'Cartões VR não possuem fatura para pagamento em conta',
+        'VR_CARD_INVOICE_NOT_PAYABLE',
+      );
+    }
     this.recurrenceMaterializer.ensureForInvoiceMonth(userId, competenceMonth);
     const paidDate = options.paid_date ?? new Date().toISOString().slice(0, 10);
     const createCashTx = options.create_cash_transaction ?? true;
@@ -447,6 +453,12 @@ export class CreditCardService {
     competenceMonth: string,
   ): CreditCardInvoiceDetails {
     const card = this.assertCardExists(userId, cardId);
+    if (card.brand === 'vr') {
+      throw AppError.badRequest(
+        'Cartões VR não possuem fatura para reabertura',
+        'VR_CARD_INVOICE_NOT_PAYABLE',
+      );
+    }
 
     runTransaction(() => {
       const existing = this.invoiceRepo.findByCardAndMonth(cardId, competenceMonth, userId);

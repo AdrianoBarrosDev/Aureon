@@ -1058,4 +1058,110 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     expect(invoiceBRes.body.data.invoice.total_cents).toBe(12000);
     expect(invoiceBRes.body.data.invoice.status).toBe('open');
   });
+
+  it('despesa cadastrada no cartão VR desconta apenas do saldo do VR sem alterar o saldo em conta na API de Finanças e Dashboard', async () => {
+    const app = createApp();
+    const admin = await createTestAdminAndLogin(app, { username: 'admin_vr_balance' });
+    const categories = await fetchUserCategories(app, admin.cookie);
+    const salaryCatId = findCategoryId(categories, 'Salário', 'income');
+    const foodCatId = findCategoryId(categories, 'Alimentação', 'expense');
+
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const currentMonthNum = now.getUTCMonth() + 1;
+    const currentMonth = `${currentYear}-${String(currentMonthNum).padStart(2, '0')}`;
+    const todayIso = now.toISOString().slice(0, 10);
+
+    // Receita em conta de R$ 5.000,00 (no dia 01 do mês anterior para já estar no caixa independente do dia atual)
+    const prevDate = new Date(Date.UTC(currentYear, currentMonthNum - 2, 5));
+    const prevDateIso = prevDate.toISOString().slice(0, 10);
+
+    const incomeRes = await request(app)
+      .post('/api/v1/finance/incomes')
+      .set('Cookie', admin.cookie)
+      .send({
+        category_id: salaryCatId,
+        description: 'Salário Base',
+        amount_cents: 500000,
+        received_date: prevDateIso,
+      });
+    expect(incomeRes.status).toBe(201);
+
+    // Cria cartão VR com saldo inicial de R$ 1.200,00 e recarga no dia 1
+    const vrRes = await request(app)
+      .post('/api/v1/credit-cards')
+      .set('Cookie', admin.cookie)
+      .send({
+        name: 'VR Flash',
+        brand: 'vr',
+        last_four: '8877',
+        limit_cents: 80000,
+        initial_balance_cents: 120000,
+        recharge_day: 1,
+      });
+    expect(vrRes.status).toBe(201);
+    const vrId = vrRes.body.data.id as string;
+
+    const summaryBefore = await request(app)
+      .get(`/api/v1/finance/summary?year=${currentYear}&month=${currentMonthNum}`)
+      .set('Cookie', admin.cookie);
+    expect(summaryBefore.status).toBe(200);
+    const cashBefore = summaryBefore.body.data.available_cash.available_cash_cents as number;
+
+    const cardsBefore = await request(app).get('/api/v1/credit-cards').set('Cookie', admin.cookie);
+    const vrBalanceBefore = cardsBefore.body.data.cards.find(
+      (c: { id: string }) => c.id === vrId,
+    ).available_limit_cents as number;
+
+    // Cadastra despesa de R$ 75,00 no cartão VR
+    const expRes = await request(app)
+      .post('/api/v1/finance/expenses')
+      .set('Cookie', admin.cookie)
+      .send({
+        category_id: foodCatId,
+        description: 'Almoço VR API',
+        amount_cents: 7500,
+        expense_date: todayIso,
+        payment_status: 'pending',
+        credit_card_id: vrId,
+      });
+    expect(expRes.status).toBe(201);
+
+    // Saldo do cartão VR diminuiu exatamente R$ 75,00
+    const cardsAfter = await request(app).get('/api/v1/credit-cards').set('Cookie', admin.cookie);
+    const vrBalanceAfter = cardsAfter.body.data.cards.find(
+      (c: { id: string }) => c.id === vrId,
+    ).available_limit_cents as number;
+    expect(vrBalanceAfter).toBe(vrBalanceBefore - 7500);
+
+    // Saldo em conta na tela de Finanças permanece EXATAMENTE igual
+    const summaryAfter = await request(app)
+      .get(`/api/v1/finance/summary?year=${currentYear}&month=${currentMonthNum}`)
+      .set('Cookie', admin.cookie);
+    expect(summaryAfter.status).toBe(200);
+    expect(summaryAfter.body.data.available_cash.available_cash_cents).toBe(cashBefore);
+
+    // Saldo em conta no Dashboard (summary + evolution) permanece EXATAMENTE igual
+    const dashSummary = await request(app)
+      .get(`/api/v1/dashboard/summary?referenceDate=${todayIso}`)
+      .set('Cookie', admin.cookie);
+    expect(dashSummary.status).toBe(200);
+    expect(dashSummary.body.data.patrimony.cash_balance_cents).toBe(cashBefore);
+
+    const dashEvolution = await request(app)
+      .get(`/api/v1/dashboard/evolution?period=30d&referenceDate=${todayIso}`)
+      .set('Cookie', admin.cookie);
+    expect(dashEvolution.status).toBe(200);
+    const lastEvoPoint =
+      dashEvolution.body.data.points[dashEvolution.body.data.points.length - 1];
+    expect(lastEvoPoint.cash_balance_cents).toBe(cashBefore);
+
+    // Tentar pagar fatura de cartão VR via API retorna 400
+    const payVrRes = await request(app)
+      .post(`/api/v1/credit-cards/${vrId}/invoices/${currentMonth}/pay`)
+      .set('Cookie', admin.cookie)
+      .send({ paid_date: todayIso });
+    expect(payVrRes.status).toBe(400);
+    expect(payVrRes.body.error.code).toBe('VR_CARD_INVOICE_NOT_PAYABLE');
+  });
 });

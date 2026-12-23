@@ -9,6 +9,7 @@ import {
   consolidateTotalPatrimony,
 } from '../../../core/financial-engine/patrimony.js';
 import { getDatabase } from '../../../database/connection.js';
+import { CreditCardRepository } from '../../credit-cards/repositories/credit-card.repository.js';
 import { DividendService } from '../../dividends/services/dividend.service.js';
 import { CashTransactionRepository } from '../../finance/repositories/cash-transaction.repository.js';
 import { CategoryRepository } from '../../finance/repositories/category.repository.js';
@@ -83,6 +84,7 @@ export class DashboardService {
   private readonly expenseRepo: ExpenseRepository;
   private readonly incomeRepo: IncomeRepository;
   private readonly categoryRepo: CategoryRepository;
+  private readonly creditCardRepo: CreditCardRepository;
   private readonly invTxRepo: InvestmentTransactionRepository;
   private readonly assetPriceRepo: AssetPriceRepository;
   private readonly fixedIncomeRepo: FixedIncomeRepository;
@@ -97,6 +99,7 @@ export class DashboardService {
     this.expenseRepo = new ExpenseRepository(db);
     this.incomeRepo = new IncomeRepository(db);
     this.categoryRepo = new CategoryRepository(db);
+    this.creditCardRepo = new CreditCardRepository(db);
     this.invTxRepo = new InvestmentTransactionRepository(db);
     this.assetPriceRepo = new AssetPriceRepository(db);
     this.fixedIncomeRepo = new FixedIncomeRepository(db);
@@ -258,12 +261,18 @@ export class DashboardService {
   ): DashboardEvolutionResponse {
     const rawStartDate = this.computeStartDate(period, referenceDate);
 
+    const vrCardIds = this.creditCardRepo.findVrCardIds(userId);
     const allIncomes = this.incomeRepo
       .findAll(userId)
       .filter((inc) => inc.received_date <= referenceDate);
     const allPaidExpenses = this.expenseRepo
       .findAll(userId)
-      .filter((exp) => exp.payment_status === 'paid' && exp.expense_date <= referenceDate);
+      .filter(
+        (exp) =>
+          exp.payment_status === 'paid' &&
+          exp.expense_date <= referenceDate &&
+          !(exp.credit_card_id && vrCardIds.has(exp.credit_card_id)),
+      );
     const allCashTx = this.cashTxRepo.findByPeriod(userId, undefined, referenceDate);
     const deposits = allCashTx.filter((t) => t.transaction_type === 'investment_deposit');
     const withdrawals = allCashTx.filter((t) => t.transaction_type === 'investment_withdrawal');

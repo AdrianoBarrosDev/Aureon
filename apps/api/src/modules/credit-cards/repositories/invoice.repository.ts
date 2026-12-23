@@ -202,14 +202,16 @@ export class InvoiceRepository {
     const stmt =
       userId !== undefined
         ? this.db.prepare(`
-      SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
-      FROM expenses
-      WHERE user_id = ? AND credit_card_id IS NOT NULL AND payment_status = 'pending'
+      SELECT COALESCE(SUM(e.amount_cents), 0) AS total_cents
+      FROM expenses e
+      INNER JOIN credit_cards cc ON cc.id = e.credit_card_id AND cc.user_id = e.user_id
+      WHERE e.user_id = ? AND e.credit_card_id IS NOT NULL AND cc.brand != 'vr' AND e.payment_status = 'pending'
     `)
         : this.db.prepare(`
-      SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
-      FROM expenses
-      WHERE credit_card_id IS NOT NULL AND payment_status = 'pending'
+      SELECT COALESCE(SUM(e.amount_cents), 0) AS total_cents
+      FROM expenses e
+      INNER JOIN credit_cards cc ON cc.id = e.credit_card_id
+      WHERE e.credit_card_id IS NOT NULL AND cc.brand != 'vr' AND e.payment_status = 'pending'
     `);
     const result = (userId !== undefined ? stmt.get(userId) : stmt.get()) as
       | { total_cents: number }

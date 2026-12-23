@@ -43,6 +43,23 @@ export class CreditCardRepository {
     return stmt.all(userId) as unknown as CreditCard[];
   }
 
+  findVrCardIds(userId?: string): Set<string> {
+    const stmt =
+      userId !== undefined
+        ? this.db.prepare(`
+      SELECT id
+      FROM credit_cards
+      WHERE user_id = ? AND brand = 'vr'
+    `)
+        : this.db.prepare(`
+      SELECT id
+      FROM credit_cards
+      WHERE brand = 'vr'
+    `);
+    const rows = (userId !== undefined ? stmt.all(userId) : stmt.all()) as Array<{ id: string }>;
+    return new Set(rows.map((r) => r.id));
+  }
+
   findById(id: string, userId?: string): CreditCard | null {
     const stmt =
       userId !== undefined
