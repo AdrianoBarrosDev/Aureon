@@ -1,8 +1,12 @@
 import dotenv from 'dotenv';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 dotenv.config();
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_DATA_DIR = path.resolve(__dirname, '../../../../data');
 
 const emptyStringToUndefined = (value: unknown): unknown =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
@@ -10,7 +14,7 @@ const emptyStringToUndefined = (value: unknown): unknown =>
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  DATA_DIR: z.string().trim().min(1).default(path.resolve(process.cwd(), 'data')),
+  DATA_DIR: z.string().trim().min(1).default(DEFAULT_DATA_DIR),
   BACKUPS_DIR: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).optional()),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_JWT_SECRET: z.preprocess(emptyStringToUndefined, z.string().trim().min(32).optional()),
