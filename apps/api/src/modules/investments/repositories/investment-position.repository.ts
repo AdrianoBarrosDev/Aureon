@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { InvestmentPosition as PrismaPosition } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { InvestmentPosition } from '../types/index.js';
 
 export interface UpsertPositionDTO {
@@ -11,78 +12,89 @@ export interface UpsertPositionDTO {
   realized_pnl_cents: number;
 }
 
-const POSITION_SELECT_COLUMNS =
-  'id, user_id, asset_id, quantity, average_price_cents, total_cost_cents, realized_pnl_cents, updated_at';
+function mapPosition(row: PrismaPosition): InvestmentPosition {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    asset_id: row.asset_id,
+    quantity: row.quantity,
+    average_price_cents: row.average_price_cents,
+    total_cost_cents: row.total_cost_cents,
+    realized_pnl_cents: row.realized_pnl_cents,
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export class InvestmentPositionRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(userId: string): InvestmentPosition[] {
-    const stmt = this.db.prepare(`
-      SELECT ${POSITION_SELECT_COLUMNS}
-      FROM investment_positions
-      WHERE user_id = ?
-    `);
-    return stmt.all(userId) as unknown as InvestmentPosition[];
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
   }
 
-  findOpenPositions(userId: string): InvestmentPosition[] {
-    const stmt = this.db.prepare(`
-      SELECT ${POSITION_SELECT_COLUMNS}
-      FROM investment_positions
-      WHERE user_id = ? AND quantity > 0
-    `);
-    return stmt.all(userId) as unknown as InvestmentPosition[];
+  async findAll(userId: string, tx?: DbClient): Promise<InvestmentPosition[]> {
+    const rows = await this.client(tx).investmentPosition.findMany({
+      where: { user_id: userId },
+    });
+    return rows.map(mapPosition);
   }
 
-  findByAssetId(userId: string, assetId: string): InvestmentPosition | null {
-    const stmt = this.db.prepare(`
-      SELECT ${POSITION_SELECT_COLUMNS}
-      FROM investment_positions
-      WHERE user_id = ? AND asset_id = ?
-    `);
-    const result = stmt.get(userId, assetId) as unknown as InvestmentPosition | undefined;
-    return result ?? null;
+  async findOpenPositions(userId: string, tx?: DbClient): Promise<InvestmentPosition[]> {
+    const rows = await this.client(tx).investmentPosition.findMany({
+      where: { user_id: userId, quantity: { gt: 0 } },
+    });
+    return rows.map(mapPosition);
   }
 
-  upsertPosition(userId: string, dto: UpsertPositionDTO): InvestmentPosition {
-    const id = dto.id ?? randomUUID();
+  async findByAssetId(
+    userId: string,
+    assetId: string,
+    tx?: DbClient,
+  ): Promise<InvestmentPosition | null> {
+    const row = await this.client(tx).investmentPosition.findFirst({
+      where: { user_id: userId, asset_id: assetId },
+    });
+    return row ? mapPosition(row) : null;
+  }
 
-    const stmt = this.db.prepare(`
-      INSERT INTO investment_positions (
-        id, user_id, asset_id, quantity, average_price_cents, total_cost_cents, realized_pnl_cents, updated_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-      ON CONFLICT(user_id, asset_id) DO UPDATE SET
-        quantity = excluded.quantity,
-        average_price_cents = excluded.average_price_cents,
-        total_cost_cents = excluded.total_cost_cents,
-        realized_pnl_cents = excluded.realized_pnl_cents,
-        updated_at = datetime('now')
-    `);
-    stmt.run(
-      id,
-      userId,
-      dto.asset_id,
-      dto.quantity,
-      dto.average_price_cents,
-      dto.total_cost_cents,
-      dto.realized_pnl_cents,
-    );
-
-    const saved = this.findByAssetId(userId, dto.asset_id);
-    if (!saved) {
-      throw new Error(`Falha ao recuperar posição salva para ativo ${dto.asset_id}`);
+  async upsertPosition(
+    userId: string,
+    dto: UpsertPositionDTO,
+    tx?: DbClient,
+  ): Promise<InvestmentPosition> {
+    const database = this.client(tx);
+    const existing = await this.findByAssetId(userId, dto.asset_id, database);
+    if (existing) {
+      const updated = await database.investmentPosition.update({
+        where: { id: existing.id },
+        data: {
+          quantity: dto.quantity,
+          average_price_cents: dto.average_price_cents,
+          total_cost_cents: dto.total_cost_cents,
+          realized_pnl_cents: dto.realized_pnl_cents,
+        },
+      });
+      return mapPosition(updated);
     }
-    return saved;
+
+    const created = await database.investmentPosition.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        asset_id: dto.asset_id,
+        quantity: dto.quantity,
+        average_price_cents: dto.average_price_cents,
+        total_cost_cents: dto.total_cost_cents,
+        realized_pnl_cents: dto.realized_pnl_cents,
+      },
+    });
+    return mapPosition(created);
   }
 
-  deleteByAssetId(userId: string, assetId: string): boolean {
-    const stmt = this.db.prepare(`
-      DELETE FROM investment_positions
-      WHERE user_id = ? AND asset_id = ?
-    `);
-    const info = stmt.run(userId, assetId) as { changes?: number };
-    return (info.changes ?? 0) > 0;
+  async deleteByAssetId(userId: string, assetId: string, tx?: DbClient): Promise<boolean> {
+    const result = await this.client(tx).investmentPosition.deleteMany({
+      where: { user_id: userId, asset_id: assetId },
+    });
+    return result.count > 0;
   }
 }

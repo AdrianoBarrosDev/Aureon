@@ -1,28 +1,17 @@
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
-import { checkDatabaseIntegrity, closeDatabase, getDatabase } from './database/connection.js';
-import { runMigrations } from './database/migrator.js';
+import { checkDatabaseIntegrity, disconnectDatabase } from './database/prisma.js';
 import { logger } from './middlewares/request-logger.js';
 
-function startServer(): void {
+async function startServer(): Promise<void> {
   let server: Server | null = null;
 
   try {
-    const db = getDatabase();
-    const migrationResult = runMigrations(db);
-    logger.info(
-      {
-        applied: migrationResult.applied,
-        skipped: migrationResult.skipped,
-      },
-      'Database migrations completed',
-    );
-
-    const integrity = checkDatabaseIntegrity(db);
+    const integrity = await checkDatabaseIntegrity();
     if (!integrity.ok) {
-      logger.fatal({ details: integrity.details }, 'Database integrity check failed on startup');
-      closeDatabase();
+      logger.fatal({ details: integrity.details }, 'Database health check failed on startup');
+      await disconnectDatabase();
       process.exit(1);
     }
 
@@ -38,7 +27,7 @@ function startServer(): void {
     });
   } catch (error) {
     logger.fatal({ err: error }, 'Failed to start Aureon API server');
-    closeDatabase();
+    await disconnectDatabase();
     process.exit(1);
   }
 
@@ -49,13 +38,15 @@ function startServer(): void {
         if (err) {
           logger.error({ err }, 'Error while closing HTTP server');
         }
-        closeDatabase();
-        logger.info('Database connection closed');
-        process.exit(err ? 1 : 0);
+        void disconnectDatabase().finally(() => {
+          logger.info('Database connection closed');
+          process.exit(err ? 1 : 0);
+        });
       });
     } else {
-      closeDatabase();
-      process.exit(0);
+      void disconnectDatabase().finally(() => {
+        process.exit(0);
+      });
     }
   };
 
@@ -63,4 +54,4 @@ function startServer(): void {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-startServer();
+void startServer();

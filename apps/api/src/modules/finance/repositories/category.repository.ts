@@ -1,5 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import type { FinancialCategory as PrismaCategory } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { CategoryType, FallbackCategoryKey, FinancialCategory } from '../types/index.js';
 
 export interface CreateCategoryDTO {
@@ -17,119 +18,104 @@ export interface UpdateCategoryDTO {
   color?: string | null;
 }
 
-type CategoryRow = Omit<FinancialCategory, 'is_protected'>;
-
-const CATEGORY_SELECT_COLUMNS =
-  'id, user_id, name, category_type, color, is_default, fallback_key, created_at';
-
-function mapCategoryRow(row: CategoryRow): FinancialCategory {
+function mapCategory(row: PrismaCategory): FinancialCategory {
   return {
-    ...row,
+    id: row.id,
+    user_id: row.user_id,
+    name: row.name,
+    category_type: row.category_type as CategoryType,
+    color: row.color,
+    is_default: row.is_default,
+    fallback_key: (row.fallback_key as FallbackCategoryKey | null) ?? null,
     is_protected: Boolean(row.fallback_key),
+    created_at: toIsoString(row.created_at),
   };
 }
 
 export class CategoryRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(userId: string): FinancialCategory[];
-  /** @deprecated Legacy overload until DashboardService migrates to userId in Task 5 */
-  findAll(): FinancialCategory[];
-  findAll(userId?: string): FinancialCategory[] {
-    const stmt = userId
-      ? this.db.prepare(`
-        SELECT ${CATEGORY_SELECT_COLUMNS}
-        FROM financial_categories
-        WHERE user_id = ?
-        ORDER BY name ASC
-      `)
-      : this.db.prepare(`
-        SELECT ${CATEGORY_SELECT_COLUMNS}
-        FROM financial_categories
-        ORDER BY name ASC
-      `);
-    const rows = (userId ? stmt.all(userId) : stmt.all()) as unknown as CategoryRow[];
-    return rows.map(mapCategoryRow);
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
   }
 
-  findByType(userId: string, type: CategoryType): FinancialCategory[] {
-    const stmt = this.db.prepare(`
-      SELECT ${CATEGORY_SELECT_COLUMNS}
-      FROM financial_categories
-      WHERE user_id = ? AND category_type = ?
-      ORDER BY name ASC
-    `);
-    const rows = stmt.all(userId, type) as unknown as CategoryRow[];
-    return rows.map(mapCategoryRow);
+  async findAll(userId?: string, tx?: DbClient): Promise<FinancialCategory[]> {
+    const rows = await this.client(tx).financialCategory.findMany({
+      where: userId !== undefined ? { user_id: userId } : undefined,
+      orderBy: { name: 'asc' },
+    });
+    return rows.map(mapCategory);
   }
 
-  findById(userId: string, id: string): FinancialCategory | null {
-    const stmt = this.db.prepare(`
-      SELECT ${CATEGORY_SELECT_COLUMNS}
-      FROM financial_categories
-      WHERE id = ? AND user_id = ?
-    `);
-    const result = stmt.get(id, userId) as unknown as CategoryRow | undefined;
-    return result ? mapCategoryRow(result) : null;
+  async findByType(userId: string, type: CategoryType, tx?: DbClient): Promise<FinancialCategory[]> {
+    const rows = await this.client(tx).financialCategory.findMany({
+      where: { user_id: userId, category_type: type },
+      orderBy: { name: 'asc' },
+    });
+    return rows.map(mapCategory);
   }
 
-  findFallbackByType(userId: string, type: CategoryType): FinancialCategory | null {
+  async findById(userId: string, id: string, tx?: DbClient): Promise<FinancialCategory | null> {
+    const row = await this.client(tx).financialCategory.findFirst({
+      where: { id, user_id: userId },
+    });
+    return row ? mapCategory(row) : null;
+  }
+
+  async findFallbackByType(
+    userId: string,
+    type: CategoryType,
+    tx?: DbClient,
+  ): Promise<FinancialCategory | null> {
     const fallbackKey: FallbackCategoryKey = type === 'income' ? 'income_other' : 'expense_other';
-    const stmt = this.db.prepare(`
-      SELECT ${CATEGORY_SELECT_COLUMNS}
-      FROM financial_categories
-      WHERE user_id = ? AND fallback_key = ?
-      LIMIT 1
-    `);
-    const result = stmt.get(userId, fallbackKey) as unknown as CategoryRow | undefined;
-    return result ? mapCategoryRow(result) : null;
+    const row = await this.client(tx).financialCategory.findFirst({
+      where: { user_id: userId, fallback_key: fallbackKey },
+    });
+    return row ? mapCategory(row) : null;
   }
 
-  create(userId: string, dto: CreateCategoryDTO): FinancialCategory {
-    const id = dto.id ?? randomUUID();
-    const color = dto.color ?? null;
-    const isDefault = dto.is_default ?? 0;
-    const fallbackKey = dto.fallback_key ?? null;
-
-    const stmt = this.db.prepare(`
-      INSERT INTO financial_categories (id, user_id, name, category_type, color, is_default, fallback_key)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(id, userId, dto.name, dto.category_type, color, isDefault, fallbackKey);
-
-    const created = this.findById(userId, id);
-    if (!created) {
-      throw new Error(`Falha ao recuperar categoria recém-criada com id ${id}`);
-    }
-    return created;
+  async create(userId: string, dto: CreateCategoryDTO, tx?: DbClient): Promise<FinancialCategory> {
+    const created = await this.client(tx).financialCategory.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        name: dto.name,
+        category_type: dto.category_type,
+        color: dto.color ?? null,
+        is_default: dto.is_default ?? 0,
+        fallback_key: dto.fallback_key ?? null,
+      },
+    });
+    return mapCategory(created);
   }
 
-  update(userId: string, id: string, dto: UpdateCategoryDTO): FinancialCategory | null {
-    const existing = this.findById(userId, id);
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateCategoryDTO,
+    tx?: DbClient,
+  ): Promise<FinancialCategory | null> {
+    const database = this.client(tx);
+    const existing = await this.findById(userId, id, database);
     if (!existing) {
       return null;
     }
 
-    const name = dto.name ?? existing.name;
-    const category_type = dto.category_type ?? existing.category_type;
-    const color = dto.color !== undefined ? dto.color : existing.color;
-
-    const stmt = this.db.prepare(`
-      UPDATE financial_categories
-      SET name = ?, category_type = ?, color = ?
-      WHERE id = ? AND user_id = ?
-    `);
-    stmt.run(name, category_type, color, id, userId);
-
-    return this.findById(userId, id);
+    const updated = await database.financialCategory.update({
+      where: { id },
+      data: {
+        name: dto.name ?? existing.name,
+        category_type: dto.category_type ?? existing.category_type,
+        color: dto.color !== undefined ? dto.color : existing.color,
+      },
+    });
+    return mapCategory(updated);
   }
 
-  delete(userId: string, id: string): boolean {
-    const stmt = this.db.prepare(`
-      DELETE FROM financial_categories
-      WHERE id = ? AND user_id = ?
-    `);
-    const info = stmt.run(id, userId) as { changes?: number };
-    return (info.changes ?? 0) > 0;
+  async delete(userId: string, id: string, tx?: DbClient): Promise<boolean> {
+    const result = await this.client(tx).financialCategory.deleteMany({
+      where: { id, user_id: userId },
+    });
+    return result.count > 0;
   }
 }

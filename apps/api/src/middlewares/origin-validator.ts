@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { env } from '../config/env.js';
 import { AppError } from '../core/errors/app-error.js';
 import { SettingsService } from '../modules/settings/services/settings.service.js';
 
@@ -77,11 +78,23 @@ function extractHostnameFromHostHeader(hostHeader: string): string | null {
   return hostname || null;
 }
 
-function getConfiguredAllowedOrigins(settingsService: SettingsService): string[] {
-  try {
-    return settingsService.getAllowedOrigins();
-  } catch {
+function parseCsvEnv(value: string | undefined): string[] {
+  if (!value) {
     return [];
+  }
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+async function getConfiguredAllowedOrigins(settingsService: SettingsService): Promise<string[]> {
+  const envOrigins = parseCsvEnv(env.CORS_ALLOWED_ORIGINS);
+  try {
+    const dbOrigins = await settingsService.getAllowedOrigins();
+    return Array.from(new Set([...envOrigins, ...dbOrigins]));
+  } catch {
+    return envOrigins;
   }
 }
 
@@ -102,59 +115,74 @@ function isOriginAllowed(origin: string, allowedOrigins: string[]): boolean {
 }
 
 export function createOriginValidator(settingsService = new SettingsService()) {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const allowedOrigins = getConfiguredAllowedOrigins(settingsService);
-    const hostHeader = req.get('host');
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const allowedOrigins = await getConfiguredAllowedOrigins(settingsService);
+      const allowedHosts = parseCsvEnv(env.ALLOWED_HOSTS);
+      const isCloudProduction = process.env.VERCEL === '1' || env.NODE_ENV === 'production';
 
-    if (hostHeader) {
-      const hostname = extractHostnameFromHostHeader(hostHeader);
-      const hostAllowed =
-        hostname !== null &&
-        (isLocalHostname(hostname) ||
-          allowedOrigins.some((allowed) => {
+      const hostHeader = req.get('host');
+      if (hostHeader) {
+        const hostname = extractHostnameFromHostHeader(hostHeader);
+        const matchesAllowedHost = (host: string): boolean => {
+          const normalizedHost = host.toLowerCase();
+          if (allowedHosts.some((allowed) => allowed.toLowerCase() === normalizedHost)) {
+            return true;
+          }
+          return allowedOrigins.some((allowed) => {
             try {
-              return new URL(allowed).hostname.toLowerCase() === hostname.toLowerCase();
+              return new URL(allowed).hostname.toLowerCase() === normalizedHost;
             } catch {
-              return allowed.toLowerCase() === hostname.toLowerCase();
+              return allowed.toLowerCase() === normalizedHost;
             }
-          }));
+          });
+        };
 
-      if (!hostAllowed) {
-        next(
-          AppError.forbidden(
-            'Acesso bloqueado: cabeçalho Host externo à rede local.',
-            'FORBIDDEN_HOST',
-          ),
-        );
-        return;
-      }
-    }
+        const hostAllowed =
+          hostname !== null &&
+          (isCloudProduction
+            ? allowedHosts.length === 0 || isLocalHostname(hostname) || matchesAllowedHost(hostname)
+            : isLocalHostname(hostname) || matchesAllowedHost(hostname));
 
-    const originHeader = req.get('origin');
-    if (originHeader !== undefined) {
-      if (!isOriginAllowed(originHeader, allowedOrigins)) {
-        next(
-          AppError.forbidden(
-            'Acesso bloqueado: cabeçalho Origin externo à rede local.',
-            'FORBIDDEN_ORIGIN',
-          ),
-        );
-        return;
+        if (!hostAllowed) {
+          next(
+            AppError.forbidden(
+              'Acesso bloqueado: cabeçalho Host não permitido.',
+              'FORBIDDEN_HOST',
+            ),
+          );
+          return;
+        }
       }
 
-      res.setHeader('Access-Control-Allow-Origin', originHeader);
-      res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    }
+      const originHeader = req.get('origin');
+      if (originHeader !== undefined) {
+        if (!isOriginAllowed(originHeader, allowedOrigins)) {
+          next(
+            AppError.forbidden(
+              'Acesso bloqueado: cabeçalho Origin não permitido.',
+              'FORBIDDEN_ORIGIN',
+            ),
+          );
+          return;
+        }
 
-    if (req.method === 'OPTIONS') {
-      res.status(204).end();
-      return;
-    }
+        res.setHeader('Access-Control-Allow-Origin', originHeader);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      }
 
-    next();
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+
+      next();
+    } catch (error) {
+      next(error);
+    }
   };
 }
 

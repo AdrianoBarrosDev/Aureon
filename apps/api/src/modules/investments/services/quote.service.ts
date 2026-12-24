@@ -1,6 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../../core/errors/app-error.js';
-import { getDatabase } from '../../../database/connection.js';
+import { prisma, type DbClient } from '../../../database/prisma.js';
 import { AssetPriceRepository } from '../repositories/asset-price.repository.js';
 import { AssetRepository } from '../repositories/asset.repository.js';
 import type { AssetPrice } from '../types/index.js';
@@ -14,13 +13,17 @@ export class QuoteService {
   private readonly assetRepo: AssetRepository;
   private readonly priceRepo: AssetPriceRepository;
 
-  constructor(db: DatabaseSync = getDatabase()) {
+  constructor(db: DbClient = prisma) {
     this.assetRepo = new AssetRepository(db);
     this.priceRepo = new AssetPriceRepository(db);
   }
 
-  updateManualPrice(userId: string, assetId: string, input: UpdateManualPriceInput): AssetPrice {
-    const asset = this.assetRepo.findById(userId, assetId);
+  async updateManualPrice(
+    userId: string,
+    assetId: string,
+    input: UpdateManualPriceInput,
+  ): Promise<AssetPrice> {
+    const asset = await this.assetRepo.findById(userId, assetId);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
@@ -35,8 +38,8 @@ export class QuoteService {
     });
   }
 
-  getPriceHistory(userId: string, assetId: string, limit?: number): AssetPrice[] {
-    const asset = this.assetRepo.findById(userId, assetId);
+  async getPriceHistory(userId: string, assetId: string, limit?: number): Promise<AssetPrice[]> {
+    const asset = await this.assetRepo.findById(userId, assetId);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }

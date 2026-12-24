@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { DbClient } from '../../database/prisma.js';
 
 interface DefaultCategorySeed {
   name: string;
@@ -31,22 +31,25 @@ const DEFAULT_USER_SETTINGS: ReadonlyArray<readonly [string, string]> = [
  * Seeds default financial categories and user settings for a newly created user.
  * Must be executed inside the user creation transaction.
  */
-export function seedDefaultsForNewUser(db: DatabaseSync, userId: string): void {
-  const insertCategoryStmt = db.prepare(`
-    INSERT INTO financial_categories (id, user_id, name, category_type, color, is_default, fallback_key)
-    VALUES (?, ?, ?, ?, ?, 1, ?)
-  `);
+export async function seedDefaultsForNewUser(db: DbClient, userId: string): Promise<void> {
+  await db.financialCategory.createMany({
+    data: DEFAULT_CATEGORIES.map((cat) => ({
+      id: randomUUID(),
+      user_id: userId,
+      name: cat.name,
+      category_type: cat.categoryType,
+      color: cat.color,
+      is_default: 1,
+      fallback_key: cat.fallbackKey,
+    })),
+  });
 
-  for (const cat of DEFAULT_CATEGORIES) {
-    insertCategoryStmt.run(randomUUID(), userId, cat.name, cat.categoryType, cat.color, cat.fallbackKey);
-  }
-
-  const insertSettingStmt = db.prepare(`
-    INSERT OR IGNORE INTO user_settings (user_id, key, value, updated_at)
-    VALUES (?, ?, ?, datetime('now'))
-  `);
-
-  for (const [key, value] of DEFAULT_USER_SETTINGS) {
-    insertSettingStmt.run(userId, key, value);
-  }
+  await db.userSetting.createMany({
+    data: DEFAULT_USER_SETTINGS.map(([key, value]) => ({
+      user_id: userId,
+      key,
+      value,
+    })),
+    skipDuplicates: true,
+  });
 }

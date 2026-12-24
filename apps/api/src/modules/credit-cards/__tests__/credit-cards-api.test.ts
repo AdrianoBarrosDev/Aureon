@@ -1,17 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Application } from 'express';
 import request from 'supertest';
 import { createApp } from '../../../app.js';
 import {
-  closeDatabase,
-  createDatabaseConnection,
-  setDatabase,
-} from '../../../database/connection.js';
-import { runMigrations } from '../../../database/migrator.js';
-import {
   createTestAdminAndLogin,
   registerAndLoginUser,
 } from '../../../__tests__/helpers/auth-test-helper.js';
+import { resetTestDatabase } from '../../../__tests__/helpers/db-test-helper.js';
 import type { FinancialCategory } from '../../finance/types/index.js';
 import { CreditCardService } from '../services/credit-card.service.js';
 
@@ -37,14 +32,8 @@ function findCategoryId(
 }
 
 describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
-  beforeEach(() => {
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
-  });
-
-  afterEach(() => {
-    closeDatabase();
+  beforeEach(async () => {
+    await resetTestDatabase();
   });
 
   it('rejeita acesso sem autenticação com 401', async () => {
@@ -207,19 +196,19 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
 
     // Fatura 2026-10 vence em 2026-10-12
     // Em 2026-10-06 (6 dias antes) -> sem alerta
-    expect(service.listAlerts(admin.user.id, '2026-10-06')).toHaveLength(0);
+    expect(await service.listAlerts(admin.user.id, '2026-10-06')).toHaveLength(0);
 
     // Em 2026-10-07 (5 dias antes) -> due_soon
-    const dueSoonAlerts = service.listAlerts(admin.user.id, '2026-10-07');
+    const dueSoonAlerts = await service.listAlerts(admin.user.id, '2026-10-07');
     expect(dueSoonAlerts).toHaveLength(1);
-    expect(dueSoonAlerts[0].alert_status).toBe('due_soon');
-    expect(dueSoonAlerts[0].days_until_due).toBe(5);
+    expect(dueSoonAlerts[0]?.alert_status).toBe('due_soon');
+    expect(dueSoonAlerts[0]?.days_until_due).toBe(5);
 
     // Em 2026-10-15 (3 dias depois) -> overdue
-    const overdueAlerts = service.listAlerts(admin.user.id, '2026-10-15');
+    const overdueAlerts = await service.listAlerts(admin.user.id, '2026-10-15');
     expect(overdueAlerts).toHaveLength(1);
-    expect(overdueAlerts[0].alert_status).toBe('overdue');
-    expect(overdueAlerts[0].days_until_due).toBe(-3);
+    expect(overdueAlerts[0]?.alert_status).toBe('overdue');
+    expect(overdueAlerts[0]?.days_until_due).toBe(-3);
 
     // Pagar fatura
     const payRes = await request(app)
@@ -232,7 +221,7 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     expect(payRes.body.data.expenses[0].payment_status).toBe('paid');
 
     // Alerta desaparece após pagamento
-    expect(service.listAlerts(admin.user.id, '2026-10-15')).toHaveLength(0);
+    expect(await service.listAlerts(admin.user.id, '2026-10-15')).toHaveLength(0);
 
     // Gera uma única saída em cash_transactions
     const txAfterPay = await request(app)
@@ -612,12 +601,12 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     const vrId = vrRes.body.data.id as string;
 
     // Antes do dia de recarga (dia 10 < dia 28): conta apenas o saldo inicial (154306)
-    const beforeRecharge = service.listCards(admin.user.id, `${currentMonth}-10`);
+    const beforeRecharge = await service.listCards(admin.user.id, `${currentMonth}-10`);
     const vrBefore = beforeRecharge.cards.find((c) => c.id === vrId)!;
     expect(vrBefore.available_limit_cents).toBe(154306);
 
     // No dia da recarga (dia 28): soma a recarga do mês (154306 + 95395 = 249701)
-    const onRecharge = service.listCards(admin.user.id, `${currentMonth}-28`);
+    const onRecharge = await service.listCards(admin.user.id, `${currentMonth}-28`);
     const vrOnRecharge = onRecharge.cards.find((c) => c.id === vrId)!;
     expect(vrOnRecharge.available_limit_cents).toBe(249701);
 
@@ -636,11 +625,11 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     expect(expRes.status).toBe(201);
 
     // No mês corrente após a despesa (dia 28): 249701 - 50000 = 199701
-    const afterExp = service.listCards(admin.user.id, `${currentMonth}-28`);
+    const afterExp = await service.listCards(admin.user.id, `${currentMonth}-28`);
     expect(afterExp.cards.find((c) => c.id === vrId)!.available_limit_cents).toBe(199701);
 
     // Projeção para o próximo mês: acumula 199701 + 95395 (nova recarga) - 50000 (despesa recorrente) = 245096
-    const nextMonthDetails = service.getInvoiceDetails(
+    const nextMonthDetails = await service.getInvoiceDetails(
       admin.user.id,
       vrId,
       nextMonth,
@@ -661,7 +650,7 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
       });
     expect(bigExpRes.status).toBe(201);
 
-    const negativeList = service.listCards(admin.user.id, `${currentMonth}-12`);
+    const negativeList = await service.listCards(admin.user.id, `${currentMonth}-12`);
     expect(negativeList.cards.find((c) => c.id === vrId)!.available_limit_cents).toBe(
       154306 - 50000 - 300000,
     );
@@ -763,9 +752,9 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
         amount_cents: 10000,
       });
     expect(updatedVrAmount.status).toBe(200);
-    const vrAfterAmount = service
-      .listCards(admin.user.id, `${currentMonth}-10`)
-      .cards.find((c) => c.id === vrId)!;
+    const vrAfterAmount = (await service.listCards(admin.user.id, `${currentMonth}-10`)).cards.find(
+      (c) => c.id === vrId,
+    )!;
     expect(vrAfterAmount.available_limit_cents).toBe(140000);
 
     // Edita a data da despesa VR para o próximo mês -> invoice_month muda e payment_status permanece 'paid'
@@ -826,23 +815,23 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
     expect(recurringRes.status).toBe(201);
 
     // Na fatura atual (2026-07), a recorrência atual consome R$ 50,00 do limite
-    const initialList = service.listCards(admin.user.id, '2026-07-10');
+    const initialList = await service.listCards(admin.user.id, '2026-07-10');
     const initialCard = initialList.cards.find((c) => c.id === cardId)!;
     expect(initialCard.used_limit_cents).toBe(5000);
     expect(initialCard.available_limit_cents).toBe(95000);
 
     // Ao navegar para meses futuros (materializando as recorrências futuras), o limite disponível não deve cair
-    const augDetails = service.getInvoiceDetails(admin.user.id, cardId, '2026-08', '2026-07-10');
+    const augDetails = await service.getInvoiceDetails(admin.user.id, cardId, '2026-08', '2026-07-10');
     expect(augDetails.invoice.total_cents).toBe(5000);
     expect(augDetails.used_limit_cents).toBe(5000);
     expect(augDetails.available_limit_cents).toBe(95000);
 
-    const sepDetails = service.getInvoiceDetails(admin.user.id, cardId, '2026-09', '2026-07-10');
+    const sepDetails = await service.getInvoiceDetails(admin.user.id, cardId, '2026-09', '2026-07-10');
     expect(sepDetails.invoice.total_cents).toBe(5000);
     expect(sepDetails.used_limit_cents).toBe(5000);
     expect(sepDetails.available_limit_cents).toBe(95000);
 
-    const afterFutureList = service.listCards(admin.user.id, '2026-07-10');
+    const afterFutureList = await service.listCards(admin.user.id, '2026-07-10');
     const afterFutureCard = afterFutureList.cards.find((c) => c.id === cardId)!;
     expect(afterFutureCard.used_limit_cents).toBe(5000);
     expect(afterFutureCard.available_limit_cents).toBe(95000);
@@ -861,7 +850,7 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
       });
     expect(installmentRes.status).toBe(201);
 
-    const withInstallments = service.listCards(admin.user.id, '2026-07-10');
+    const withInstallments = await service.listCards(admin.user.id, '2026-07-10');
     const cardWithInstallments = withInstallments.cards.find((c) => c.id === cardId)!;
     expect(cardWithInstallments.used_limit_cents).toBe(35000);
     expect(cardWithInstallments.available_limit_cents).toBe(65000);
@@ -966,8 +955,8 @@ describe('Credit Cards REST API (/api/v1/credit-cards)', () => {
 
     // Alertas do Usuário A não aparecem para o Usuário B
     const service = new CreditCardService();
-    expect(service.listAlerts(userA.user.id, '2026-08-15')).toHaveLength(1);
-    expect(service.listAlerts(userB.user.id, '2026-08-15')).toHaveLength(0);
+    expect(await service.listAlerts(userA.user.id, '2026-08-15')).toHaveLength(1);
+    expect(await service.listAlerts(userB.user.id, '2026-08-15')).toHaveLength(0);
 
     const alertsARes = await request(app)
       .get('/api/v1/credit-cards/alerts')

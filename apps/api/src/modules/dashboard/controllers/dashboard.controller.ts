@@ -19,33 +19,33 @@ function requireUserId(req: Request): string {
 export class DashboardController {
   constructor(private readonly service: DashboardService = new DashboardService()) {}
 
-  getSummary = (req: Request, res: Response, next: NextFunction): void => {
+  getSummary = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const query = dashboardSummaryQuerySchema.parse(req.query);
-      const summary = this.service.getSummary(userId, query.referenceDate);
+      const summary = await this.service.getSummary(userId, query.referenceDate);
       sendSuccess(res, summary);
     } catch (error) {
       next(error);
     }
   };
 
-  getEvolution = (req: Request, res: Response, next: NextFunction): void => {
+  getEvolution = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const query = dashboardEvolutionQuerySchema.parse(req.query);
-      const evolution = this.service.getEvolution(userId, query.period, query.referenceDate);
+      const evolution = await this.service.getEvolution(userId, query.period, query.referenceDate);
       sendSuccess(res, evolution);
     } catch (error) {
       next(error);
     }
   };
 
-  getEvents = (req: Request, res: Response, next: NextFunction): void => {
+  getEvents = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const query = dashboardEventsQuerySchema.parse(req.query);
-      const events = this.service.getUpcomingEvents(userId, query.referenceDate, query.days);
+      const events = await this.service.getUpcomingEvents(userId, query.referenceDate, query.days);
       sendSuccess(res, events);
     } catch (error) {
       next(error);

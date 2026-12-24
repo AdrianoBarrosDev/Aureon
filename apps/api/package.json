@@ -6,25 +6,38 @@
   "main": "./dist/server.js",
   "types": "./dist/server.d.ts",
   "scripts": {
-    "build": "tsc --build && node -e \"const fs=require('fs'),p=require('path');fs.mkdirSync('dist/database/migrations',{recursive:true});for(const f of fs.readdirSync('src/database/migrations'))if(f.endsWith('.sql'))fs.copyFileSync(p.join('src/database/migrations',f),p.join('dist/database/migrations',f));if(fs.existsSync('src/database/local-migrations')){fs.mkdirSync('dist/database/local-migrations',{recursive:true});for(const f of fs.readdirSync('src/database/local-migrations'))if(f.endsWith('.sql'))fs.copyFileSync(p.join('src/database/local-migrations',f),p.join('dist/database/local-migrations',f));}\"",
+    "postinstall": "prisma generate",
+    "build": "prisma generate && tsc --build",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:generate": "prisma generate",
+    "db:migrate:dev": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy"
   },
   "dependencies": {
     "@aureon/shared": "*",
+    "@neondatabase/serverless": "^1.0.2",
+    "@prisma/adapter-neon": "6.19.3",
+    "@prisma/adapter-pg": "6.19.3",
+    "@prisma/client": "6.19.3",
     "decimal.js": "^10.6.0",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "helmet": "^8.1.0",
+    "pg": "^8.13.1",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
+    "ws": "^8.18.1",
     "zod": "^3.24.2"
   },
   "devDependencies": {
     "@types/express": "^5.0.1",
     "@types/node": "^22.13.5",
+    "@types/pg": "^8.11.11",
     "@types/supertest": "^6.0.3",
+    "@types/ws": "^8.18.0",
+    "prisma": "6.19.3",
     "supertest": "^7.0.0",
     "typescript": "^5.7.3",
     "vitest": "^3.0.7"

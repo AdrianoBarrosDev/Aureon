@@ -5,13 +5,9 @@ import styled from 'styled-components';
 import { Button } from '../../../components/common/Button';
 import { Card } from '../../../components/common/Card';
 import { useAuth } from '../../auth/hooks/useAuth';
-import { BackupList } from '../components/BackupList';
-import { CreateBackupCard } from '../components/CreateBackupCard';
 import { JsonExportImportCard } from '../components/JsonExportImportCard';
-import { RestoreModal } from '../components/RestoreModal';
 import { SystemSettingsCard } from '../components/SystemSettingsCard';
 import { useBackup } from '../hooks/useBackup';
-import type { BackupInfo } from '../types';
 
 const PageWrapper = styled.div`
   display: flex;
@@ -73,37 +69,15 @@ const SettingsHint = styled.p`
 
 export function BackupSettingsPage() {
   const navigate = useNavigate();
-  const { user, refreshMe } = useAuth();
+  const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
 
-  const {
-    backupsQuery,
-    createBackupMutation,
-    importJsonMutation,
-    restoreBackupMutation,
-  } = useBackup(isAdmin);
+  const { importJsonMutation } = useBackup();
 
-  const [restoreTarget, setRestoreTarget] = useState<BackupInfo | null>(null);
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'error';
     message: string;
   } | null>(null);
-
-  const handleCreateBackup = async () => {
-    setFeedback(null);
-    try {
-      const created = await createBackupMutation.mutateAsync();
-      setFeedback({
-        variant: 'success',
-        message: `Backup '${created.filename}' criado com sucesso.`,
-      });
-    } catch (error) {
-      setFeedback({
-        variant: 'error',
-        message: error instanceof Error ? error.message : 'Erro ao criar backup físico.',
-      });
-    }
-  };
 
   const handleImportJson = async (payload: unknown, currentPassword: string) => {
     setFeedback(null);
@@ -123,32 +97,13 @@ export function BackupSettingsPage() {
     }
   };
 
-  const handleConfirmRestore = async (filename: string, currentPassword: string) => {
-    setFeedback(null);
-    try {
-      const result = await restoreBackupMutation.mutateAsync({ filename, currentPassword });
-      setRestoreTarget(null);
-      setFeedback({
-        variant: 'success',
-        message: `Banco restaurado a partir de '${result.restoredFrom}'. Backup preventivo salvo em '${result.safetyBackup}'.`,
-      });
-      await refreshMe();
-    } catch (error) {
-      setFeedback({
-        variant: 'error',
-        message: error instanceof Error ? error.message : 'Erro ao restaurar backup.',
-      });
-      throw error;
-    }
-  };
-
   return (
     <PageWrapper>
       <Header>
         <Title>Ajustes</Title>
         <Subtitle>
           Gerencie sua conta, categorias financeiras, portabilidade JSON
-          {isAdmin ? ', configurações do sistema e backups físicos do SQLite.' : ' da sua conta.'}
+          {isAdmin ? ' e configurações do sistema.' : ' da sua conta.'}
         </Subtitle>
       </Header>
 
@@ -214,35 +169,10 @@ export function BackupSettingsPage() {
 
       {isAdmin && <SystemSettingsCard onFeedback={setFeedback} />}
 
-      {isAdmin && (
-        <>
-          <CreateBackupCard
-            lastBackupAt={backupsQuery.data?.lastBackupAt ?? null}
-            isCreating={createBackupMutation.isPending}
-            onCreateBackup={() => void handleCreateBackup()}
-          />
-
-          <BackupList
-            backups={backupsQuery.data?.backups ?? []}
-            isLoading={backupsQuery.isLoading}
-            onSelectRestore={setRestoreTarget}
-          />
-        </>
-      )}
-
       <JsonExportImportCard
         isImporting={importJsonMutation.isPending}
         onImportJson={handleImportJson}
       />
-
-      {isAdmin && (
-        <RestoreModal
-          backup={restoreTarget}
-          isRestoring={restoreBackupMutation.isPending}
-          onClose={() => setRestoreTarget(null)}
-          onConfirmRestore={handleConfirmRestore}
-        />
-      )}
     </PageWrapper>
   );
 }

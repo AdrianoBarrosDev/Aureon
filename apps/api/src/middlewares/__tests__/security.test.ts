@@ -1,24 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../app.js';
-import { closeDatabase, createDatabaseConnection, setDatabase } from '../../database/connection.js';
-import { runMigrations } from '../../database/migrator.js';
-import { createTestAdminAndLogin, registerAndLoginUser } from '../../__tests__/helpers/auth-test-helper.js';
+import {
+  createTestAdminAndLogin,
+  registerAndLoginUser,
+} from '../../__tests__/helpers/auth-test-helper.js';
+import { resetTestDatabase } from '../../__tests__/helpers/db-test-helper.js';
 import { authRateLimiter, generalRateLimiter, sensitiveRateLimiter } from '../rate-limiter.js';
 import { isLocalHostname } from '../origin-validator.js';
 
 describe('Local Network Security, Rate Limiting & Password Confirmation', () => {
-  beforeEach(() => {
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
+  beforeEach(async () => {
+    await resetTestDatabase();
     generalRateLimiter.reset();
     authRateLimiter.reset();
     sensitiveRateLimiter.reset();
-  });
-
-  afterEach(() => {
-    closeDatabase();
   });
 
   describe('originValidator / isLocalHostname', () => {
@@ -36,7 +32,7 @@ describe('Local Network Security, Rate Limiting & Password Confirmation', () => 
       expect(isLocalHostname('evil.example.com')).toBe(false);
     });
 
-    it('bloqueia requisições com Host externo com HTTP 403', async () => {
+    it('bloqueia requisições com Host externo com HTTP 403 em dev/test', async () => {
       const app = createApp();
       const res = await request(app).get('/api/v1').set('Host', 'evil.example.com');
 
@@ -72,13 +68,11 @@ describe('Local Network Security, Rate Limiting & Password Confirmation', () => 
   });
 
   describe('Session Auth, Password Confirmation & Rate Limiting', () => {
-    it('exige autenticação, papel admin e confirmação de senha atual em /api/v1/backup/restore', async () => {
+    it('exige autenticação e confirmação de senha atual em /api/v1/backup/import e papel admin em /api/v1/users', async () => {
       const app = createApp();
 
-      // Sem sessão, /api/v1/backup/restore retorna 401
-      const noSession = await request(app)
-        .post('/api/v1/backup/restore')
-        .send({ filename: 'nonexistent.db', confirm: 'RESTORE' });
+      // Sem sessão, /api/v1/backup/import retorna 401
+      const noSession = await request(app).post('/api/v1/backup/import').send({});
       expect(noSession.status).toBe(401);
       expect(noSession.body.error.code).toBe('AUTH_REQUIRED');
 
@@ -89,27 +83,24 @@ describe('Local Network Security, Rate Limiting & Password Confirmation', () => 
         password: 'MemberPassword1',
       });
 
-      // Usuário member é bloqueado com 403
-      const memberRestore = await request(app)
-        .post('/api/v1/backup/restore')
-        .set('Cookie', member.cookie)
-        .send({ filename: 'nonexistent.db', currentPassword: 'MemberPassword1' });
-      expect(memberRestore.status).toBe(403);
-      expect(memberRestore.body.error.code).toBe('ADMIN_REQUIRED');
+      // Usuário member é bloqueado em rotas admin (/users) com 403
+      const memberUsers = await request(app).get('/api/v1/users').set('Cookie', member.cookie);
+      expect(memberUsers.status).toBe(403);
+      expect(memberUsers.body.error.code).toBe('ADMIN_REQUIRED');
 
-      // Admin sem currentPassword recebe 401 PASSWORD_CONFIRMATION_REQUIRED
+      // Sem currentPassword recebe 401 PASSWORD_CONFIRMATION_REQUIRED
       const missingPass = await request(app)
-        .post('/api/v1/backup/restore')
+        .post('/api/v1/backup/import')
         .set('Cookie', admin.cookie)
-        .send({ filename: 'nonexistent.db' });
+        .send({});
       expect(missingPass.status).toBe(401);
       expect(missingPass.body.error.code).toBe('PASSWORD_CONFIRMATION_REQUIRED');
 
-      // Admin com currentPassword incorreta recebe 401 INVALID_PASSWORD
+      // Com currentPassword incorreta recebe 401 INVALID_PASSWORD
       const wrongPass = await request(app)
-        .post('/api/v1/backup/restore')
+        .post('/api/v1/backup/import')
         .set('Cookie', admin.cookie)
-        .send({ filename: 'nonexistent.db', currentPassword: 'WrongPassword' });
+        .send({ currentPassword: 'WrongPassword' });
       expect(wrongPass.status).toBe(401);
       expect(wrongPass.body.error.code).toBe('INVALID_PASSWORD');
     });

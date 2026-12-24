@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { AssetPrice as PrismaAssetPrice } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { AssetPrice, PriceSource } from '../types/index.js';
 
 export interface UpsertAssetPriceDTO {
@@ -10,97 +11,118 @@ export interface UpsertAssetPriceDTO {
   source?: PriceSource;
 }
 
-export class AssetPriceRepository {
-  constructor(private readonly db: DatabaseSync) {}
+function mapAssetPrice(row: PrismaAssetPrice): AssetPrice {
+  return {
+    id: row.id,
+    asset_id: row.asset_id,
+    price_cents: row.price_cents,
+    reference_date: row.reference_date,
+    source: row.source as PriceSource,
+    created_at: toIsoString(row.created_at),
+  };
+}
 
-  upsertPrice(userId: string, dto: UpsertAssetPriceDTO): AssetPrice {
-    const ownsAsset = this.db
-      .prepare('SELECT 1 FROM assets WHERE id = ? AND user_id = ?')
-      .get(dto.asset_id, userId);
+export class AssetPriceRepository {
+  constructor(private readonly db: DbClient = prisma) {}
+
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
+  }
+
+  async upsertPrice(
+    userId: string,
+    dto: UpsertAssetPriceDTO,
+    tx?: DbClient,
+  ): Promise<AssetPrice> {
+    const database = this.client(tx);
+    const ownsAsset = await database.asset.findFirst({
+      where: { id: dto.asset_id, user_id: userId },
+      select: { id: true },
+    });
     if (!ownsAsset) {
       throw new Error(`Ativo ${dto.asset_id} não pertence ao usuário`);
     }
 
-    const id = dto.id ?? randomUUID();
     const source: PriceSource = dto.source ?? 'manual';
-
-    const stmt = this.db.prepare(`
-      INSERT INTO asset_prices (id, asset_id, price_cents, reference_date, source)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(asset_id, reference_date) DO UPDATE SET
-        price_cents = excluded.price_cents,
-        source = excluded.source
-    `);
-    stmt.run(id, dto.asset_id, dto.price_cents, dto.reference_date, source);
-
-    const saved = this.findByAssetAndDate(userId, dto.asset_id, dto.reference_date);
-    if (!saved) {
-      throw new Error(`Falha ao recuperar cotação salva para ativo ${dto.asset_id}`);
-    }
-    return saved;
+    const saved = await database.assetPrice.upsert({
+      where: {
+        asset_id_reference_date: {
+          asset_id: dto.asset_id,
+          reference_date: dto.reference_date,
+        },
+      },
+      create: {
+        id: dto.id ?? randomUUID(),
+        asset_id: dto.asset_id,
+        price_cents: dto.price_cents,
+        reference_date: dto.reference_date,
+        source,
+      },
+      update: {
+        price_cents: dto.price_cents,
+        source,
+      },
+    });
+    return mapAssetPrice(saved);
   }
 
-  findByAssetAndDate(userId: string, assetId: string, referenceDate: string): AssetPrice | null {
-    const stmt = this.db.prepare(`
-      SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
-      FROM asset_prices ap
-      INNER JOIN assets a ON a.id = ap.asset_id
-      WHERE a.user_id = ? AND ap.asset_id = ? AND ap.reference_date = ?
-    `);
-    const result = stmt.get(userId, assetId, referenceDate) as unknown as AssetPrice | undefined;
-    return result ?? null;
+  async findByAssetAndDate(
+    userId: string,
+    assetId: string,
+    referenceDate: string,
+    tx?: DbClient,
+  ): Promise<AssetPrice | null> {
+    const row = await this.client(tx).assetPrice.findFirst({
+      where: {
+        asset_id: assetId,
+        reference_date: referenceDate,
+        asset: { user_id: userId },
+      },
+    });
+    return row ? mapAssetPrice(row) : null;
   }
 
-  findLatestByAssetId(userId: string, assetId: string): AssetPrice | null {
-    const stmt = this.db.prepare(`
-      SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
-      FROM asset_prices ap
-      INNER JOIN assets a ON a.id = ap.asset_id
-      WHERE a.user_id = ? AND ap.asset_id = ?
-      ORDER BY ap.reference_date DESC, ap.created_at DESC
-      LIMIT 1
-    `);
-    const result = stmt.get(userId, assetId) as unknown as AssetPrice | undefined;
-    return result ?? null;
+  async findLatestByAssetId(
+    userId: string,
+    assetId: string,
+    tx?: DbClient,
+  ): Promise<AssetPrice | null> {
+    const row = await this.client(tx).assetPrice.findFirst({
+      where: {
+        asset_id: assetId,
+        asset: { user_id: userId },
+      },
+      orderBy: [{ reference_date: 'desc' }, { created_at: 'desc' }],
+    });
+    return row ? mapAssetPrice(row) : null;
   }
 
-  findLatestForAllAssets(userId: string): AssetPrice[] {
-    const stmt = this.db.prepare(`
-      SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
-      FROM asset_prices ap
-      INNER JOIN assets a ON a.id = ap.asset_id
-      INNER JOIN (
-        SELECT ap2.asset_id, MAX(ap2.reference_date) AS max_date
-        FROM asset_prices ap2
-        INNER JOIN assets a2 ON a2.id = ap2.asset_id
-        WHERE a2.user_id = ?
-        GROUP BY ap2.asset_id
-      ) latest ON ap.asset_id = latest.asset_id AND ap.reference_date = latest.max_date
-      WHERE a.user_id = ?
-    `);
-    return stmt.all(userId, userId) as unknown as AssetPrice[];
+  async findLatestForAllAssets(userId: string, tx?: DbClient): Promise<AssetPrice[]> {
+    const rows = await this.client(tx).$queryRaw<PrismaAssetPrice[]>`
+      SELECT DISTINCT ON (ap.asset_id)
+        ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
+      FROM "asset_prices" ap
+      INNER JOIN "assets" a ON a.id = ap.asset_id
+      WHERE a.user_id = ${userId}
+      ORDER BY ap.asset_id, ap.reference_date DESC, ap.created_at DESC
+    `;
+    return rows.map(mapAssetPrice);
   }
 
-  findHistoryByAssetId(userId: string, assetId: string, limit?: number): AssetPrice[] {
-    if (limit !== undefined) {
-      const stmt = this.db.prepare(`
-        SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
-        FROM asset_prices ap
-        INNER JOIN assets a ON a.id = ap.asset_id
-        WHERE a.user_id = ? AND ap.asset_id = ?
-        ORDER BY ap.reference_date ASC, ap.created_at ASC
-        LIMIT ?
-      `);
-      return stmt.all(userId, assetId, limit) as unknown as AssetPrice[];
-    }
-
-    const stmt = this.db.prepare(`
-      SELECT ap.id, ap.asset_id, ap.price_cents, ap.reference_date, ap.source, ap.created_at
-      FROM asset_prices ap
-      INNER JOIN assets a ON a.id = ap.asset_id
-      WHERE a.user_id = ? AND ap.asset_id = ?
-      ORDER BY ap.reference_date ASC, ap.created_at ASC
-    `);
-    return stmt.all(userId, assetId) as unknown as AssetPrice[];
+  async findHistoryByAssetId(
+    userId: string,
+    assetId: string,
+    limit?: number,
+    tx?: DbClient,
+  ): Promise<AssetPrice[]> {
+    const rows = await this.client(tx).assetPrice.findMany({
+      where: {
+        asset_id: assetId,
+        asset: { user_id: userId },
+      },
+      orderBy: [{ reference_date: 'asc' }, { created_at: 'asc' }],
+      ...(limit !== undefined ? { take: limit } : {}),
+    });
+    return rows.map(mapAssetPrice);
   }
 }

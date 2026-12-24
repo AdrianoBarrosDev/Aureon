@@ -1,8 +1,7 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import type { Request } from 'express';
 import { env } from '../../config/env.js';
-import { getDatabase } from '../../database/connection.js';
+import { prisma, type DbClient } from '../../database/prisma.js';
 import type { JwtPayload, UserRole } from './types/index.js';
 
 export const SESSION_COOKIE_NAME = 'aureon_session';
@@ -92,28 +91,30 @@ export function getSessionTtlSeconds(): number {
  * Returns the configured JWT secret or generates and persists a 64-byte CSPRNG secret
  * in `system_settings` so sessions survive restarts without storing secrets in Git.
  */
-export function getOrCreateJwtSecret(db: DatabaseSync = getDatabase()): string {
+export async function getOrCreateJwtSecret(db: DbClient = prisma): Promise<string> {
   if (env.AUTH_JWT_SECRET) {
     return env.AUTH_JWT_SECRET;
   }
 
-  const existing = db
-    .prepare('SELECT value FROM system_settings WHERE key = ?')
-    .get(AUTH_JWT_SECRET_KEY) as { value?: string } | undefined;
+  const existing = await db.systemSetting.findUnique({
+    where: { key: AUTH_JWT_SECRET_KEY },
+    select: { value: true },
+  });
 
   if (existing?.value && existing.value.trim().length >= 32) {
     return existing.value;
   }
 
   const generated = crypto.randomBytes(64).toString('hex');
-  db.prepare(
-    `INSERT OR IGNORE INTO system_settings (key, value, updated_at)
-     VALUES (?, ?, datetime('now'))`,
-  ).run(AUTH_JWT_SECRET_KEY, generated);
+  await db.systemSetting.createMany({
+    data: [{ key: AUTH_JWT_SECRET_KEY, value: generated }],
+    skipDuplicates: true,
+  });
 
-  const persisted = db
-    .prepare('SELECT value FROM system_settings WHERE key = ?')
-    .get(AUTH_JWT_SECRET_KEY) as { value?: string } | undefined;
+  const persisted = await db.systemSetting.findUnique({
+    where: { key: AUTH_JWT_SECRET_KEY },
+    select: { value: true },
+  });
 
   return persisted?.value && persisted.value.trim().length >= 32 ? persisted.value : generated;
 }

@@ -17,16 +17,16 @@ const updateSystemSettingsSchema = z.object({
 export class SettingsController {
   constructor(private readonly service = new SettingsService()) {}
 
-  getUserSettings = (req: Request, res: Response, next: NextFunction): void => {
+  getUserSettings = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const settings = this.service.getUserSettings(req.user!.id);
+      const settings = await this.service.getUserSettings(req.user!.id);
       sendSuccess(res, settings);
     } catch (error) {
       next(error);
     }
   };
 
-  updateUserSettings = (req: Request, res: Response, next: NextFunction): void => {
+  updateUserSettings = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const parsed = updateUserSettingsSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -37,23 +37,27 @@ export class SettingsController {
         );
       }
 
-      const updated = this.service.updateUserSettings(req.user!.id, parsed.data);
+      const updated = await this.service.updateUserSettings(req.user!.id, parsed.data);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
     }
   };
 
-  getSystemSettings = (_req: Request, res: Response, next: NextFunction): void => {
+  getSystemSettings = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const settings = this.service.getSystemSettings();
+      const settings = await this.service.getSystemSettings();
       sendSuccess(res, settings);
     } catch (error) {
       next(error);
     }
   };
 
-  updateSystemSettings = (req: Request, res: Response, next: NextFunction): void => {
+  updateSystemSettings = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
     try {
       const parsed = updateSystemSettingsSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -64,7 +68,7 @@ export class SettingsController {
         );
       }
 
-      const updated = this.service.updateSystemSettings(parsed.data);
+      const updated = await this.service.updateSystemSettings(parsed.data);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);

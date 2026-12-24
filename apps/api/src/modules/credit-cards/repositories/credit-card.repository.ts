@@ -1,5 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import type { CreditCard as PrismaCreditCard } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { CreditCard, CreditCardBrand } from '../types/index.js';
 
 export interface CreateCreditCardDTO {
@@ -27,125 +28,115 @@ export interface UpdateCreditCardDTO {
   color?: string;
 }
 
-const CREDIT_CARD_SELECT_COLUMNS =
-  'id, user_id, name, brand, last_four, limit_cents, initial_balance_cents, closing_day, due_day, recharge_day, color, created_at, updated_at';
+function mapCreditCard(row: PrismaCreditCard): CreditCard {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    name: row.name,
+    brand: row.brand as CreditCardBrand,
+    last_four: row.last_four,
+    limit_cents: row.limit_cents,
+    initial_balance_cents: row.initial_balance_cents,
+    closing_day: row.closing_day,
+    due_day: row.due_day,
+    recharge_day: row.recharge_day,
+    color: row.color ?? '#133C2E',
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export class CreditCardRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(userId: string): CreditCard[] {
-    const stmt = this.db.prepare(`
-      SELECT ${CREDIT_CARD_SELECT_COLUMNS}
-      FROM credit_cards
-      WHERE user_id = ?
-      ORDER BY created_at ASC
-    `);
-    return stmt.all(userId) as unknown as CreditCard[];
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
   }
 
-  findVrCardIds(userId?: string): Set<string> {
-    const stmt =
-      userId !== undefined
-        ? this.db.prepare(`
-      SELECT id
-      FROM credit_cards
-      WHERE user_id = ? AND brand = 'vr'
-    `)
-        : this.db.prepare(`
-      SELECT id
-      FROM credit_cards
-      WHERE brand = 'vr'
-    `);
-    const rows = (userId !== undefined ? stmt.all(userId) : stmt.all()) as Array<{ id: string }>;
+  async findAll(userId: string, tx?: DbClient): Promise<CreditCard[]> {
+    const rows = await this.client(tx).creditCard.findMany({
+      where: { user_id: userId },
+      orderBy: { created_at: 'asc' },
+    });
+    return rows.map(mapCreditCard);
+  }
+
+  async findVrCardIds(userId?: string, tx?: DbClient): Promise<Set<string>> {
+    const rows = await this.client(tx).creditCard.findMany({
+      where: {
+        ...(userId !== undefined ? { user_id: userId } : {}),
+        brand: 'vr',
+      },
+      select: { id: true },
+    });
     return new Set(rows.map((r) => r.id));
   }
 
-  findById(id: string, userId?: string): CreditCard | null {
-    const stmt =
-      userId !== undefined
-        ? this.db.prepare(`
-      SELECT ${CREDIT_CARD_SELECT_COLUMNS}
-      FROM credit_cards
-      WHERE id = ? AND user_id = ?
-    `)
-        : this.db.prepare(`
-      SELECT ${CREDIT_CARD_SELECT_COLUMNS}
-      FROM credit_cards
-      WHERE id = ?
-    `);
-    const result = (userId !== undefined ? stmt.get(id, userId) : stmt.get(id)) as unknown as
-      | CreditCard
-      | undefined;
-    return result ?? null;
+  async findById(id: string, userId?: string, tx?: DbClient): Promise<CreditCard | null> {
+    const row = await this.client(tx).creditCard.findFirst({
+      where: {
+        id,
+        ...(userId !== undefined ? { user_id: userId } : {}),
+      },
+    });
+    return row ? mapCreditCard(row) : null;
   }
 
-  create(userId: string, dto: CreateCreditCardDTO): CreditCard {
-    const id = dto.id ?? randomUUID();
-    const stmt = this.db.prepare(`
-      INSERT INTO credit_cards (id, user_id, name, brand, last_four, limit_cents, initial_balance_cents, closing_day, due_day, recharge_day, color)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      id,
-      userId,
-      dto.name,
-      dto.brand ?? 'mastercard',
-      dto.last_four,
-      dto.limit_cents,
-      dto.initial_balance_cents ?? 0,
-      dto.closing_day ?? null,
-      dto.due_day ?? null,
-      dto.recharge_day ?? null,
-      dto.color ?? '#133C2E',
-    );
-
-    const created = this.findById(id, userId);
-    if (!created) {
-      throw new Error(`Falha ao recuperar cartão recém-criado com id ${id}`);
-    }
-    return created;
+  async create(userId: string, dto: CreateCreditCardDTO, tx?: DbClient): Promise<CreditCard> {
+    const created = await this.client(tx).creditCard.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        name: dto.name,
+        brand: dto.brand ?? 'mastercard',
+        last_four: dto.last_four,
+        limit_cents: dto.limit_cents,
+        initial_balance_cents: dto.initial_balance_cents ?? 0,
+        closing_day: dto.closing_day ?? null,
+        due_day: dto.due_day ?? null,
+        recharge_day: dto.recharge_day ?? null,
+        color: dto.color ?? '#133C2E',
+      },
+    });
+    return mapCreditCard(created);
   }
 
-  update(userId: string, id: string, dto: UpdateCreditCardDTO): CreditCard | null {
-    const existing = this.findById(id, userId);
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateCreditCardDTO,
+    tx?: DbClient,
+  ): Promise<CreditCard | null> {
+    const database = this.client(tx);
+    const existing = await this.findById(id, userId, database);
     if (!existing) {
       return null;
     }
 
-    const stmt = this.db.prepare(`
-      UPDATE credit_cards
-      SET name = ?,
-          brand = ?,
-          last_four = ?,
-          limit_cents = ?,
-          initial_balance_cents = ?,
-          closing_day = ?,
-          due_day = ?,
-          recharge_day = ?,
-          color = ?,
-          updated_at = datetime('now')
-      WHERE id = ? AND user_id = ?
-    `);
-    stmt.run(
-      dto.name ?? existing.name,
-      dto.brand ?? existing.brand,
-      dto.last_four ?? existing.last_four,
-      dto.limit_cents ?? existing.limit_cents,
-      dto.initial_balance_cents !== undefined ? dto.initial_balance_cents : existing.initial_balance_cents,
-      dto.closing_day !== undefined ? dto.closing_day : existing.closing_day,
-      dto.due_day !== undefined ? dto.due_day : existing.due_day,
-      dto.recharge_day !== undefined ? dto.recharge_day : existing.recharge_day,
-      dto.color ?? existing.color,
-      id,
-      userId,
-    );
-
-    return this.findById(id, userId);
+    const updated = await database.creditCard.update({
+      where: { id },
+      data: {
+        name: dto.name ?? existing.name,
+        brand: dto.brand ?? existing.brand,
+        last_four: dto.last_four ?? existing.last_four,
+        limit_cents: dto.limit_cents ?? existing.limit_cents,
+        initial_balance_cents:
+          dto.initial_balance_cents !== undefined
+            ? dto.initial_balance_cents
+            : existing.initial_balance_cents,
+        closing_day: dto.closing_day !== undefined ? dto.closing_day : existing.closing_day,
+        due_day: dto.due_day !== undefined ? dto.due_day : existing.due_day,
+        recharge_day: dto.recharge_day !== undefined ? dto.recharge_day : existing.recharge_day,
+        color: dto.color ?? existing.color,
+      },
+    });
+    return mapCreditCard(updated);
   }
 
-  delete(userId: string, id: string): boolean {
-    const stmt = this.db.prepare('DELETE FROM credit_cards WHERE id = ? AND user_id = ?');
-    const result = stmt.run(id, userId);
-    return Number(result.changes) > 0;
+  async delete(userId: string, id: string, tx?: DbClient): Promise<boolean> {
+    const result = await this.client(tx).creditCard.deleteMany({
+      where: { id, user_id: userId },
+    });
+    return result.count > 0;
   }
 }

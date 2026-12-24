@@ -8,13 +8,16 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build -w @aureon/shared && npm run build -w @aureon/api && npm run build -w @aureon/web",
     "test": "npm test --workspaces --if-present",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev": "npm run dev --workspaces --if-present",
-    "typecheck": "tsc --build"
+    "typecheck": "tsc --build",
+    "db:generate": "npm run db:generate -w @aureon/api",
+    "db:migrate:dev": "npm run db:migrate:dev -w @aureon/api",
+    "db:migrate:deploy": "npm run db:migrate:deploy -w @aureon/api"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

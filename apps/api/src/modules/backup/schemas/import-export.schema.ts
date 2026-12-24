@@ -223,16 +223,4 @@ export const jsonExportSchema = z.object({
   }),
 });
 
-export const restoreRequestSchema = z.object({
-  filename: z.string().trim().min(1),
-  confirm: z.literal(true, {
-    errorMap: () => ({ message: 'Confirmação explícita (confirm: true) é obrigatória para restaurar.' }),
-  }),
-});
-
-export const backupFilenameParamSchema = z.object({
-  filename: z.string().trim().min(1),
-});
-
 export type JsonExportPayload = z.infer<typeof jsonExportSchema>;
-export type RestoreRequestInput = z.infer<typeof restoreRequestSchema>;

@@ -1,5 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import type { Income as PrismaIncome, Prisma } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { Income, RecurrenceType } from '../types/index.js';
 
 export interface CreateIncomeDTO {
@@ -30,288 +31,220 @@ export interface IncomeFilterOptions {
   categoryId?: string;
 }
 
-const INCOME_SELECT_COLUMNS = `id, user_id, category_id, description, amount_cents, received_date, recurrence,
-             recurrence_rule_id, occurrence_month, credit_card_id, notes, created_at, updated_at`;
+function mapIncome(row: PrismaIncome): Income {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    category_id: row.category_id,
+    description: row.description,
+    amount_cents: row.amount_cents,
+    received_date: row.received_date,
+    recurrence: (row.recurrence as RecurrenceType | null) ?? 'none',
+    recurrence_rule_id: row.recurrence_rule_id,
+    occurrence_month: row.occurrence_month,
+    credit_card_id: row.credit_card_id,
+    notes: row.notes,
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export class IncomeRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(userId: string): Income[];
-  /** @deprecated Legacy overload until DashboardService migrates to userId in Task 5 */
-  findAll(): Income[];
-  findAll(userId?: string): Income[] {
-    const stmt = userId
-      ? this.db.prepare(`
-        SELECT ${INCOME_SELECT_COLUMNS}
-        FROM income
-        WHERE user_id = ?
-        ORDER BY received_date DESC, created_at DESC
-      `)
-      : this.db.prepare(`
-        SELECT ${INCOME_SELECT_COLUMNS}
-        FROM income
-        ORDER BY received_date DESC, created_at DESC
-      `);
-    return (userId ? stmt.all(userId) : stmt.all()) as unknown as Income[];
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
   }
 
-  findById(userId: string, id: string): Income | null {
-    const stmt = this.db.prepare(`
-      SELECT ${INCOME_SELECT_COLUMNS}
-      FROM income
-      WHERE id = ? AND user_id = ?
-    `);
-    const result = stmt.get(id, userId) as unknown as Income | undefined;
-    return result ?? null;
+  async findAll(userId?: string, tx?: DbClient): Promise<Income[]> {
+    const rows = await this.client(tx).income.findMany({
+      where: userId !== undefined ? { user_id: userId } : undefined,
+      orderBy: [{ received_date: 'desc' }, { created_at: 'desc' }],
+    });
+    return rows.map(mapIncome);
   }
 
-  findByPeriod(
+  async findById(userId: string, id: string, tx?: DbClient): Promise<Income | null> {
+    const row = await this.client(tx).income.findFirst({
+      where: { id, user_id: userId },
+    });
+    return row ? mapIncome(row) : null;
+  }
+
+  async findByPeriod(
     userId: string,
     startDate?: string,
     endDate?: string,
     categoryId?: string,
-  ): Income[] {
-    const conditions: string[] = ['user_id = ?'];
-    const params: (string | number)[] = [userId];
-
-    if (startDate) {
-      conditions.push('received_date >= ?');
-      params.push(startDate);
-    }
-    if (endDate) {
-      conditions.push('received_date <= ?');
-      params.push(endDate);
+    tx?: DbClient,
+  ): Promise<Income[]> {
+    const where: Prisma.IncomeWhereInput = { user_id: userId };
+    if (startDate || endDate) {
+      where.received_date = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      };
     }
     if (categoryId) {
-      conditions.push('category_id = ?');
-      params.push(categoryId);
+      where.category_id = categoryId;
     }
 
-    const query = `
-      SELECT ${INCOME_SELECT_COLUMNS}
-      FROM income
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY received_date DESC, created_at DESC
-    `;
-
-    const stmt = this.db.prepare(query);
-    return stmt.all(...params) as unknown as Income[];
+    const rows = await this.client(tx).income.findMany({
+      where,
+      orderBy: [{ received_date: 'desc' }, { created_at: 'desc' }],
+    });
+    return rows.map(mapIncome);
   }
 
-  sumByPeriod(
+  async sumByPeriod(
     userId: string,
     startDate?: string,
     endDate?: string,
     categoryId?: string,
-  ): number {
-    const conditions: string[] = ['user_id = ?'];
-    const params: (string | number)[] = [userId];
-
-    if (startDate) {
-      conditions.push('received_date >= ?');
-      params.push(startDate);
-    }
-    if (endDate) {
-      conditions.push('received_date <= ?');
-      params.push(endDate);
+    tx?: DbClient,
+  ): Promise<number> {
+    const where: Prisma.IncomeWhereInput = { user_id: userId };
+    if (startDate || endDate) {
+      where.received_date = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      };
     }
     if (categoryId) {
-      conditions.push('category_id = ?');
-      params.push(categoryId);
+      where.category_id = categoryId;
     }
 
-    const query = `
-      SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
-      FROM income
-      WHERE ${conditions.join(' AND ')}
-    `;
-
-    const stmt = this.db.prepare(query);
-    const result = stmt.get(...params) as { total_cents: number } | undefined;
-    return result?.total_cents ?? 0;
+    const agg = await this.client(tx).income.aggregate({
+      where,
+      _sum: { amount_cents: true },
+    });
+    return agg._sum.amount_cents ?? 0;
   }
 
-  create(userId: string, dto: CreateIncomeDTO): Income {
-    const id = dto.id ?? randomUUID();
-    const recurrence = dto.recurrence ?? 'none';
-    const notes = dto.notes ?? null;
+  async create(userId: string, dto: CreateIncomeDTO, tx?: DbClient): Promise<Income> {
+    const created = await this.client(tx).income.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        category_id: dto.category_id,
+        description: dto.description,
+        amount_cents: dto.amount_cents,
+        received_date: dto.received_date,
+        recurrence: dto.recurrence ?? 'none',
+        recurrence_rule_id: dto.recurrence_rule_id ?? null,
+        occurrence_month: dto.occurrence_month ?? null,
+        credit_card_id: dto.credit_card_id ?? null,
+        notes: dto.notes ?? null,
+      },
+    });
+    return mapIncome(created);
+  }
 
-    const stmt = this.db.prepare(`
-      INSERT INTO income (
-        id, user_id, category_id, description, amount_cents, received_date, recurrence,
-        recurrence_rule_id, occurrence_month, credit_card_id, notes
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      id,
-      userId,
-      dto.category_id,
-      dto.description,
-      dto.amount_cents,
-      dto.received_date,
-      recurrence,
-      dto.recurrence_rule_id ?? null,
-      dto.occurrence_month ?? null,
-      dto.credit_card_id ?? null,
-      notes,
+  async findExistingRuleIdsForMonth(
+    userId: string,
+    occurrenceMonth: string,
+    tx?: DbClient,
+  ): Promise<Set<string>> {
+    const rows = await this.client(tx).income.findMany({
+      where: {
+        user_id: userId,
+        recurrence_rule_id: { not: null },
+        occurrence_month: occurrenceMonth,
+      },
+      select: { recurrence_rule_id: true },
+    });
+    return new Set(
+      rows
+        .map((r) => r.recurrence_rule_id)
+        .filter((id): id is string => typeof id === 'string'),
     );
-
-    const created = this.findById(userId, id);
-    if (!created) {
-      throw new Error(`Falha ao recuperar rendimento recém-criado com id ${id}`);
-    }
-    return created;
   }
 
-  findExistingRuleIdsForMonth(userId: string, occurrenceMonth: string): Set<string> {
-    const stmt = this.db.prepare(`
-      SELECT recurrence_rule_id
-      FROM income
-      WHERE user_id = ? AND recurrence_rule_id IS NOT NULL AND occurrence_month = ?
-    `);
-    const rows = stmt.all(userId, occurrenceMonth) as Array<{ recurrence_rule_id: string }>;
-    return new Set(rows.map((r) => r.recurrence_rule_id));
-  }
-
-  findByMonthWithRule(userId: string, occurrenceMonth: string): Map<string, Income>;
-  /** @deprecated Legacy overload until CreditCardService migrates to userId in Task 4 */
-  findByMonthWithRule(occurrenceMonth: string): Map<string, Income>;
-  findByMonthWithRule(arg1: string, arg2?: string): Map<string, Income> {
-    const stmt =
-      arg2 !== undefined
-        ? this.db.prepare(`
-          SELECT ${INCOME_SELECT_COLUMNS}
-          FROM income
-          WHERE user_id = ? AND recurrence_rule_id IS NOT NULL AND occurrence_month = ?
-        `)
-        : this.db.prepare(`
-          SELECT ${INCOME_SELECT_COLUMNS}
-          FROM income
-          WHERE recurrence_rule_id IS NOT NULL AND occurrence_month = ?
-        `);
-    const rows = (arg2 !== undefined ? stmt.all(arg1, arg2) : stmt.all(arg1)) as unknown as Income[];
+  async findByMonthWithRule(
+    userId: string,
+    occurrenceMonth: string,
+    tx?: DbClient,
+  ): Promise<Map<string, Income>> {
+    const rows = await this.client(tx).income.findMany({
+      where: {
+        user_id: userId,
+        recurrence_rule_id: { not: null },
+        occurrence_month: occurrenceMonth,
+      },
+    });
     const map = new Map<string, Income>();
     for (const row of rows) {
       if (row.recurrence_rule_id) {
-        map.set(row.recurrence_rule_id, row);
+        map.set(row.recurrence_rule_id, mapIncome(row));
       }
     }
     return map;
   }
 
-  findDueWithoutCash(userId: string, referenceDate: string): Income[];
-  /** @deprecated Legacy overload until CreditCardService migrates to userId in Task 4 */
-  findDueWithoutCash(referenceDate: string): Income[];
-  findDueWithoutCash(arg1: string, arg2?: string): Income[] {
-    const stmt =
-      arg2 !== undefined
-        ? this.db.prepare(`
-          SELECT i.id, i.user_id, i.category_id, i.description, i.amount_cents, i.received_date, i.recurrence,
-                 i.recurrence_rule_id, i.occurrence_month, i.credit_card_id, i.notes, i.created_at, i.updated_at
-          FROM income i
-          LEFT JOIN cash_transactions ct
-            ON ct.reference_type = 'income' AND ct.reference_id = i.id AND ct.user_id = i.user_id
-          WHERE i.user_id = ?
-            AND i.recurrence_rule_id IS NOT NULL
-            AND i.credit_card_id IS NULL
-            AND i.received_date <= ?
-            AND ct.id IS NULL
-        `)
-        : this.db.prepare(`
-          SELECT i.id, i.user_id, i.category_id, i.description, i.amount_cents, i.received_date, i.recurrence,
-                 i.recurrence_rule_id, i.occurrence_month, i.credit_card_id, i.notes, i.created_at, i.updated_at
-          FROM income i
-          LEFT JOIN cash_transactions ct
-            ON ct.reference_type = 'income' AND ct.reference_id = i.id
-          WHERE i.recurrence_rule_id IS NOT NULL
-            AND i.credit_card_id IS NULL
-            AND i.received_date <= ?
-            AND ct.id IS NULL
-        `);
-    return (arg2 !== undefined ? stmt.all(arg1, arg2) : stmt.all(arg1)) as unknown as Income[];
+  async findDueWithoutCash(
+    userId: string,
+    referenceDate: string,
+    tx?: DbClient,
+  ): Promise<Income[]> {
+    const rows = await this.client(tx).$queryRaw<PrismaIncome[]>`
+      SELECT i.id, i.user_id, i.category_id, i.description, i.amount_cents, i.received_date, i.recurrence,
+             i.recurrence_rule_id, i.occurrence_month, i.credit_card_id, i.notes, i.created_at, i.updated_at
+      FROM "income" i
+      LEFT JOIN "cash_transactions" ct
+        ON ct.reference_type = 'income' AND ct.reference_id = i.id AND ct.user_id = i.user_id
+      WHERE i.user_id = ${userId}
+        AND i.recurrence_rule_id IS NOT NULL
+        AND i.credit_card_id IS NULL
+        AND i.received_date <= ${referenceDate}
+        AND ct.id IS NULL
+    `;
+    return rows.map(mapIncome);
   }
 
-  findByRuleId(userId: string, ruleId: string): Income[] {
-    const stmt = this.db.prepare(`
-      SELECT ${INCOME_SELECT_COLUMNS}
-      FROM income
-      WHERE user_id = ? AND recurrence_rule_id = ?
-    `);
-    return stmt.all(userId, ruleId) as unknown as Income[];
+  async findByRuleId(userId: string, ruleId: string, tx?: DbClient): Promise<Income[]> {
+    const rows = await this.client(tx).income.findMany({
+      where: { user_id: userId, recurrence_rule_id: ruleId },
+    });
+    return rows.map(mapIncome);
   }
 
-  deleteByRuleId(userId: string, ruleId: string): number {
-    const stmt = this.db.prepare(`DELETE FROM income WHERE user_id = ? AND recurrence_rule_id = ?`);
-    const info = stmt.run(userId, ruleId) as { changes?: number };
-    return info.changes ?? 0;
+  async deleteByRuleId(userId: string, ruleId: string, tx?: DbClient): Promise<number> {
+    const result = await this.client(tx).income.deleteMany({
+      where: { user_id: userId, recurrence_rule_id: ruleId },
+    });
+    return result.count;
   }
 
-  update(userId: string, id: string, dto: UpdateIncomeDTO): Income | null;
-  /** @deprecated Legacy overload until CreditCardService migrates to userId in Task 4 */
-  update(id: string, dto: UpdateIncomeDTO): Income | null;
-  update(arg1: string, arg2: string | UpdateIncomeDTO, arg3?: UpdateIncomeDTO): Income | null {
-    if (typeof arg2 !== 'string') {
-      const id = arg1;
-      const dto = arg2;
-      const row = this.db
-        .prepare(`SELECT ${INCOME_SELECT_COLUMNS} FROM income WHERE id = ?`)
-        .get(id) as unknown as Income | undefined;
-      if (!row) return null;
-
-      this.db
-        .prepare(`
-          UPDATE income
-          SET category_id = ?, description = ?, amount_cents = ?, received_date = ?, recurrence = ?, notes = ?, updated_at = datetime('now')
-          WHERE id = ?
-        `)
-        .run(
-          dto.category_id ?? row.category_id,
-          dto.description ?? row.description,
-          dto.amount_cents ?? row.amount_cents,
-          dto.received_date ?? row.received_date,
-          dto.recurrence ?? row.recurrence,
-          dto.notes !== undefined ? dto.notes : row.notes,
-          id,
-        );
-      return (
-        (this.db
-          .prepare(`SELECT ${INCOME_SELECT_COLUMNS} FROM income WHERE id = ?`)
-          .get(id) as unknown as Income | undefined) ?? null
-      );
-    }
-
-    const userId = arg1;
-    const id = arg2;
-    const dto = arg3!;
-    const existing = this.findById(userId, id);
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateIncomeDTO,
+    tx?: DbClient,
+  ): Promise<Income | null> {
+    const database = this.client(tx);
+    const existing = await this.findById(userId, id, database);
     if (!existing) {
       return null;
     }
 
-    const category_id = dto.category_id ?? existing.category_id;
-    const description = dto.description ?? existing.description;
-    const amount_cents = dto.amount_cents ?? existing.amount_cents;
-    const received_date = dto.received_date ?? existing.received_date;
-    const recurrence = dto.recurrence ?? existing.recurrence;
-    const notes = dto.notes !== undefined ? dto.notes : existing.notes;
-
-    const stmt = this.db.prepare(`
-      UPDATE income
-      SET category_id = ?, description = ?, amount_cents = ?, received_date = ?, recurrence = ?, notes = ?, updated_at = datetime('now')
-      WHERE id = ? AND user_id = ?
-    `);
-    stmt.run(category_id, description, amount_cents, received_date, recurrence, notes, id, userId);
-
-    return this.findById(userId, id);
+    const updated = await database.income.update({
+      where: { id },
+      data: {
+        category_id: dto.category_id ?? existing.category_id,
+        description: dto.description ?? existing.description,
+        amount_cents: dto.amount_cents ?? existing.amount_cents,
+        received_date: dto.received_date ?? existing.received_date,
+        recurrence: dto.recurrence ?? existing.recurrence,
+        notes: dto.notes !== undefined ? dto.notes : existing.notes,
+      },
+    });
+    return mapIncome(updated);
   }
 
-  delete(userId: string, id: string): boolean {
-    const stmt = this.db.prepare(`
-      DELETE FROM income
-      WHERE id = ? AND user_id = ?
-    `);
-    const info = stmt.run(id, userId) as { changes?: number };
-    return (info.changes ?? 0) > 0;
+  async delete(userId: string, id: string, tx?: DbClient): Promise<boolean> {
+    const result = await this.client(tx).income.deleteMany({
+      where: { id, user_id: userId },
+    });
+    return result.count > 0;
   }
 }

@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../core/errors/app-error.js';
-import { getDatabase } from '../database/connection.js';
+import { prisma, type DbClient } from '../database/prisma.js';
 import { AuthRepository } from '../modules/auth/auth.repository.js';
 import {
   getOrCreateJwtSecret,
@@ -29,11 +28,11 @@ export function extractAuthToken(req: Request): string | null {
   return null;
 }
 
-export function resolveAuthenticatedUser(
+export async function resolveAuthenticatedUser(
   req: Request,
-  db: DatabaseSync = getDatabase(),
+  db: DbClient = prisma,
   authRepo = new AuthRepository(),
-): AuthenticatedUser | null {
+): Promise<AuthenticatedUser | null> {
   const token = extractAuthToken(req);
   if (!token) {
     return null;
@@ -41,7 +40,7 @@ export function resolveAuthenticatedUser(
 
   let secret: string;
   try {
-    secret = getOrCreateJwtSecret(db);
+    secret = await getOrCreateJwtSecret(db);
   } catch {
     return null;
   }
@@ -51,7 +50,7 @@ export function resolveAuthenticatedUser(
     return null;
   }
 
-  const user = authRepo.findById(payload.sub, db);
+  const user = await authRepo.findById(payload.sub, db);
   if (!user || user.is_active !== 1 || user.token_version !== payload.tv) {
     return null;
   }
@@ -66,21 +65,25 @@ export function resolveAuthenticatedUser(
 }
 
 export function createRequireAuth(authRepo = new AuthRepository()) {
-  return (req: Request, _res: Response, next: NextFunction): void => {
-    const token = extractAuthToken(req);
-    if (!token) {
-      next(AppError.unauthorized('Autenticação obrigatória.', 'AUTH_REQUIRED'));
-      return;
-    }
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const token = extractAuthToken(req);
+      if (!token) {
+        next(AppError.unauthorized('Autenticação obrigatória.', 'AUTH_REQUIRED'));
+        return;
+      }
 
-    const user = resolveAuthenticatedUser(req, getDatabase(), authRepo);
-    if (!user) {
-      next(AppError.unauthorized('Sessão inválida ou expirada.', 'INVALID_SESSION'));
-      return;
-    }
+      const user = await resolveAuthenticatedUser(req, prisma, authRepo);
+      if (!user) {
+        next(AppError.unauthorized('Sessão inválida ou expirada.', 'INVALID_SESSION'));
+        return;
+      }
 
-    req.user = user;
-    next();
+      req.user = user;
+      next();
+    } catch (error) {
+      next(error);
+    }
   };
 }
 

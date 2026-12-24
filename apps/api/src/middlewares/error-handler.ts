@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
@@ -20,6 +21,28 @@ export function errorHandler(
 
   if (err instanceof ZodError) {
     return sendError(res, 400, 'VALIDATION_ERROR', 'Validation failed', err.flatten());
+  }
+
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2002') {
+      return sendError(
+        res,
+        409,
+        'UNIQUE_CONSTRAINT_VIOLATION',
+        'Registro duplicado viola restrição de unicidade.',
+      );
+    }
+    if (err.code === 'P2003') {
+      return sendError(
+        res,
+        400,
+        'FOREIGN_KEY_VIOLATION',
+        'Referência inválida ou registro ainda vinculado a outros dados.',
+      );
+    }
+    if (err.code === 'P2025') {
+      return sendError(res, 404, 'RECORD_NOT_FOUND', 'Registro não encontrado.');
+    }
   }
 
   const errorMessage = err instanceof Error ? err.message : 'Unknown error';

@@ -1,27 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../../app.js';
-import {
-  closeDatabase,
-  createDatabaseConnection,
-  getDatabase,
-  setDatabase,
-} from '../../../database/connection.js';
-import { runMigrations } from '../../../database/migrator.js';
+import { prisma } from '../../../database/prisma.js';
 import {
   createTestAdminAndLogin,
   registerAndLoginUser,
 } from '../../../__tests__/helpers/auth-test-helper.js';
+import { resetTestDatabase } from '../../../__tests__/helpers/db-test-helper.js';
 
 describe('Dividends REST API (/api/v1/dividends)', () => {
-  beforeEach(() => {
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
-  });
-
-  afterEach(() => {
-    closeDatabase();
+  beforeEach(async () => {
+    await resetTestDatabase();
   });
 
   async function seedAssetWithPosition() {
@@ -97,10 +86,9 @@ describe('Dividends REST API (/api/v1/dividends)', () => {
     const dividendId = createRes.body.data.id as string;
 
     // Enquanto announced, não deve existir cash_transaction
-    const db = getDatabase();
-    const cashBefore = db
-      .prepare("SELECT * FROM cash_transactions WHERE reference_type = 'dividend' AND reference_id = ?")
-      .all(dividendId);
+    const cashBefore = await prisma.cashTransaction.findMany({
+      where: { reference_type: 'dividend', reference_id: dividendId },
+    });
     expect(cashBefore).toHaveLength(0);
 
     // Upcoming deve listar o provento e computar como previsto
@@ -132,9 +120,9 @@ describe('Dividends REST API (/api/v1/dividends)', () => {
       });
     expect(payAgainRes.status).toBe(200);
 
-    const cashAfter = db
-      .prepare("SELECT * FROM cash_transactions WHERE reference_type = 'dividend' AND reference_id = ?")
-      .all(dividendId) as Array<{ transaction_type: string; amount_cents: number; user_id: string }>;
+    const cashAfter = await prisma.cashTransaction.findMany({
+      where: { reference_type: 'dividend', reference_id: dividendId },
+    });
     expect(cashAfter).toHaveLength(1);
     expect(cashAfter[0]).toMatchObject({
       transaction_type: 'inflow',
@@ -156,9 +144,9 @@ describe('Dividends REST API (/api/v1/dividends)', () => {
       .set('Cookie', admin.cookie);
     expect(deleteRes.status).toBe(200);
 
-    const cashDeleted = db
-      .prepare("SELECT * FROM cash_transactions WHERE reference_type = 'dividend' AND reference_id = ?")
-      .all(dividendId);
+    const cashDeleted = await prisma.cashTransaction.findMany({
+      where: { reference_type: 'dividend', reference_id: dividendId },
+    });
     expect(cashDeleted).toHaveLength(0);
   });
 

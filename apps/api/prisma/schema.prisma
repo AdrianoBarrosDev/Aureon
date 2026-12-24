@@ -1,0 +1,392 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id            String    @id
+  name          String
+  username      String    @unique
+  email         String?   @unique
+  password_hash String
+  role          String    @default("member")
+  is_active     Int       @default(1)
+  token_version Int       @default(1)
+  last_login_at DateTime?
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @default(now()) @updatedAt
+
+  user_settings            UserSetting[]
+  financial_categories     FinancialCategory[]
+  credit_cards             CreditCard[]
+  credit_card_invoices     CreditCardInvoice[]
+  recurring_rules          RecurringRule[]
+  incomes                  Income[]
+  expenses                 Expense[]
+  cash_transactions        CashTransaction[]
+  assets                   Asset[]
+  investment_transactions  InvestmentTransaction[]
+  investment_positions     InvestmentPosition[]
+  dividends                Dividend[]
+  fixed_income_investments FixedIncomeInvestment[]
+  patrimonial_snapshots    PatrimonialSnapshot[]
+
+  @@map("users")
+}
+
+model SystemSetting {
+  key        String   @id
+  value      String
+  updated_at DateTime @default(now()) @updatedAt
+
+  @@map("system_settings")
+}
+
+model UserSetting {
+  user_id    String
+  key        String
+  value      String
+  updated_at DateTime @default(now()) @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, key])
+  @@map("user_settings")
+}
+
+model FinancialCategory {
+  id            String   @id
+  user_id       String?
+  name          String
+  category_type String
+  color         String?
+  is_default    Int      @default(0)
+  fallback_key  String?
+  created_at    DateTime @default(now())
+
+  user     User?     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  incomes  Income[]
+  expenses Expense[]
+
+  @@index([user_id, category_type], map: "idx_financial_categories_user_type")
+  @@map("financial_categories")
+}
+
+model CreditCard {
+  id                    String   @id
+  user_id               String?
+  name                  String
+  brand                 String   @default("mastercard")
+  last_four             String
+  limit_cents           Int
+  initial_balance_cents Int      @default(0)
+  closing_day           Int?
+  due_day               Int?
+  recharge_day          Int?
+  color                 String?  @default("#133C2E")
+  created_at            DateTime @default(now())
+  updated_at            DateTime @default(now()) @updatedAt
+
+  user            User?               @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  invoices        CreditCardInvoice[]
+  recurring_rules RecurringRule[]
+  incomes         Income[]
+  expenses        Expense[]
+
+  @@index([user_id], map: "idx_credit_cards_user")
+  @@map("credit_cards")
+}
+
+model CreditCardInvoice {
+  id                String    @id
+  user_id           String?
+  credit_card_id    String
+  competence_month  String
+  closing_date      String
+  due_date          String
+  status            String    @default("open")
+  paid_at           DateTime? @db.Date
+  paid_amount_cents Int?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @default(now()) @updatedAt
+
+  user        User?      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  credit_card CreditCard @relation(fields: [credit_card_id], references: [id], onDelete: Cascade)
+
+  @@unique([credit_card_id, competence_month])
+  @@index([credit_card_id, competence_month], map: "idx_credit_card_invoices_card_month")
+  @@index([user_id, credit_card_id, competence_month], map: "idx_credit_card_invoices_user_card_month")
+  @@map("credit_card_invoices")
+}
+
+model RecurringRule {
+  id             String   @id
+  user_id        String?
+  kind           String
+  description    String
+  amount_cents   Int
+  category_id    String
+  notes          String?
+  frequency      String
+  day_of_month   Int
+  start_date     String
+  end_date       String?
+  is_active      Int      @default(1)
+  credit_card_id String?
+  created_at     DateTime @default(now())
+  updated_at     DateTime @default(now()) @updatedAt
+
+  user        User?                @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  credit_card CreditCard?          @relation(fields: [credit_card_id], references: [id], onDelete: Cascade)
+  exclusions  RecurringExclusion[]
+  incomes     Income[]
+  expenses    Expense[]
+
+  @@index([user_id, is_active], map: "idx_recurring_rules_user_active")
+  @@map("recurring_rules")
+}
+
+model RecurringExclusion {
+  rule_id          String
+  occurrence_month String
+
+  rule RecurringRule @relation(fields: [rule_id], references: [id], onDelete: Cascade)
+
+  @@id([rule_id, occurrence_month])
+  @@map("recurring_exclusions")
+}
+
+model Income {
+  id                 String   @id
+  user_id            String?
+  category_id        String
+  description        String
+  amount_cents       Int
+  received_date      String
+  recurrence         String?  @default("none")
+  recurrence_rule_id String?
+  occurrence_month   String?
+  credit_card_id     String?
+  notes              String?
+  created_at         DateTime @default(now())
+  updated_at         DateTime @default(now()) @updatedAt
+
+  user            User?             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  category        FinancialCategory @relation(fields: [category_id], references: [id], onDelete: Restrict)
+  recurrence_rule RecurringRule?    @relation(fields: [recurrence_rule_id], references: [id], onDelete: SetNull)
+  credit_card     CreditCard?       @relation(fields: [credit_card_id], references: [id], onDelete: Cascade)
+
+  @@index([received_date], map: "idx_income_received_date")
+  @@index([category_id], map: "idx_income_category")
+  @@index([user_id, received_date], map: "idx_income_user_received_date")
+  @@map("income")
+}
+
+model Expense {
+  id                   String   @id
+  user_id              String?
+  category_id          String
+  description          String
+  amount_cents         Int
+  expense_date         String
+  due_date             String?
+  payment_status       String   @default("paid")
+  recurrence           String?  @default("none")
+  recurrence_rule_id   String?
+  occurrence_month     String?
+  credit_card_id       String?
+  invoice_month        String?
+  installment_group_id String?
+  installment_number   Int?
+  installment_total    Int?
+  notes                String?
+  created_at           DateTime @default(now())
+  updated_at           DateTime @default(now()) @updatedAt
+
+  user            User?             @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  category        FinancialCategory @relation(fields: [category_id], references: [id], onDelete: Restrict)
+  recurrence_rule RecurringRule?    @relation(fields: [recurrence_rule_id], references: [id], onDelete: SetNull)
+  credit_card     CreditCard?       @relation(fields: [credit_card_id], references: [id], onDelete: SetNull)
+
+  @@index([expense_date], map: "idx_expenses_expense_date")
+  @@index([category_id], map: "idx_expenses_category")
+  @@index([credit_card_id, invoice_month], map: "idx_expenses_credit_card_month")
+  @@index([installment_group_id], map: "idx_expenses_installment_group")
+  @@index([user_id, expense_date], map: "idx_expenses_user_expense_date")
+  @@index([user_id, credit_card_id, invoice_month], map: "idx_expenses_user_card_month")
+  @@map("expenses")
+}
+
+model CashTransaction {
+  id               String   @id
+  user_id          String?
+  transaction_type String
+  amount_cents     Int
+  transaction_date String
+  description      String
+  reference_type   String?
+  reference_id     String?
+  created_at       DateTime @default(now())
+
+  user User? @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([transaction_date], map: "idx_cash_transactions_date")
+  @@index([user_id, transaction_date], map: "idx_cash_transactions_user_date")
+  @@map("cash_transactions")
+}
+
+model Asset {
+  id          String   @id
+  user_id     String?
+  ticker      String
+  name        String
+  asset_type  String
+  description String?
+  created_at  DateTime @default(now())
+  updated_at  DateTime @default(now()) @updatedAt
+
+  user                    User?                   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  prices                  AssetPrice[]
+  investment_transactions InvestmentTransaction[]
+  investment_positions    InvestmentPosition[]
+  dividends               Dividend[]
+
+  @@unique([user_id, ticker])
+  @@index([asset_type], map: "idx_assets_type")
+  @@index([user_id, asset_type], map: "idx_assets_user_type")
+  @@map("assets")
+}
+
+model AssetPrice {
+  id             String   @id
+  asset_id       String
+  price_cents    Int
+  reference_date String
+  source         String   @default("manual")
+  created_at     DateTime @default(now())
+
+  asset Asset @relation(fields: [asset_id], references: [id], onDelete: Cascade)
+
+  @@unique([asset_id, reference_date])
+  @@index([asset_id, reference_date(sort: Desc)], map: "idx_asset_prices_asset_date")
+  @@map("asset_prices")
+}
+
+model InvestmentTransaction {
+  id               String   @id
+  user_id          String?
+  asset_id         String
+  transaction_type String
+  quantity         Float
+  unit_price_cents Int
+  fees_cents       Int      @default(0)
+  transaction_date String
+  notes            String?
+  created_at       DateTime @default(now())
+  updated_at       DateTime @default(now()) @updatedAt
+
+  user  User? @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  asset Asset @relation(fields: [asset_id], references: [id], onDelete: Restrict)
+
+  @@index([asset_id, transaction_date], map: "idx_investment_transactions_asset_date")
+  @@index([transaction_date], map: "idx_investment_transactions_date")
+  @@index([user_id, transaction_date], map: "idx_inv_transactions_user_date")
+  @@index([user_id, asset_id, transaction_date], map: "idx_inv_transactions_user_asset_date")
+  @@map("investment_transactions")
+}
+
+model InvestmentPosition {
+  id                  String   @id
+  user_id             String?
+  asset_id            String
+  quantity            Float    @default(0)
+  average_price_cents Float    @default(0)
+  total_cost_cents    Int      @default(0)
+  realized_pnl_cents  Int      @default(0)
+  updated_at          DateTime @default(now()) @updatedAt
+
+  user  User? @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  asset Asset @relation(fields: [asset_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, asset_id])
+  @@index([asset_id], map: "idx_investment_positions_asset")
+  @@index([user_id, asset_id], map: "idx_inv_positions_user_asset")
+  @@map("investment_positions")
+}
+
+model Dividend {
+  id                    String   @id
+  user_id               String?
+  asset_id              String
+  event_type            String
+  amount_per_unit_cents Float
+  quantity_reference    Float
+  total_amount_cents    Int
+  announcement_date     String?
+  com_date              String
+  ex_date               String?
+  payment_date          String
+  payment_status        String   @default("announced")
+  notes                 String?
+  created_at            DateTime @default(now())
+  updated_at            DateTime @default(now()) @updatedAt
+
+  user  User? @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  asset Asset @relation(fields: [asset_id], references: [id], onDelete: Restrict)
+
+  @@index([asset_id], map: "idx_dividends_asset")
+  @@index([payment_date], map: "idx_dividends_payment_date")
+  @@index([com_date], map: "idx_dividends_com_date")
+  @@index([payment_status], map: "idx_dividends_status")
+  @@index([user_id, payment_date], map: "idx_dividends_user_payment_date")
+  @@index([user_id, asset_id], map: "idx_dividends_user_asset")
+  @@map("dividends")
+}
+
+model FixedIncomeInvestment {
+  id               String   @id
+  user_id          String?
+  name             String
+  institution      String?
+  product_type     String
+  indexer          String
+  rate_value       Float
+  principal_cents  Int
+  application_date String
+  maturity_date    String?
+  notes            String?
+  status           String   @default("active")
+  created_at       DateTime @default(now())
+  updated_at       DateTime @default(now()) @updatedAt
+
+  user User? @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([application_date], map: "idx_fixed_income_app_date")
+  @@index([user_id, application_date], map: "idx_fixed_income_user_app_date")
+  @@map("fixed_income_investments")
+}
+
+model PatrimonialSnapshot {
+  id                     String   @id
+  user_id                String?
+  reference_date         String
+  cash_balance_cents     Int      @default(0)
+  investment_value_cents Int      @default(0)
+  total_patrimony_cents  Int      @default(0)
+  total_invested_cents   Int      @default(0)
+  unrealized_pnl_cents   Int      @default(0)
+  created_at             DateTime @default(now())
+  updated_at             DateTime @default(now()) @updatedAt
+
+  user User? @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, reference_date])
+  @@index([reference_date], map: "idx_snapshots_date")
+  @@index([user_id, reference_date], map: "idx_snapshots_user_date")
+  @@map("patrimonial_snapshots")
+}

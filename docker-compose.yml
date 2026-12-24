@@ -1,35 +1,23 @@
 services:
-  aureon:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: aureon
-    ports:
-      - '3002:3002'
-      - '8081:3002'
+  postgres:
+    image: postgres:16-alpine
+    container_name: aureon-postgres
     environment:
-      PORT: ${PORT:-3002}
-      NODE_ENV: ${NODE_ENV:-production}
-      DATA_DIR: ${DATA_DIR:-/app/data}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
-      AUTH_SESSION_TTL_HOURS: ${AUTH_SESSION_TTL_HOURS:-168}
-      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
-      LOCAL_MIGRATIONS_DIR: ${LOCAL_MIGRATIONS_DIR:-/app/data/local-migrations}
+      POSTGRES_USER: ${POSTGRES_USER:-aureon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aureon}
+      POSTGRES_DB: ${POSTGRES_DB:-aureon}
+    ports:
+      - '${POSTGRES_PORT:-5433}:5432'
     volumes:
-      - ./data:/app/data
-      - ./backups:/app/backups
-      - ./logs:/app/logs
+      - pgdata:/var/lib/postgresql/data
+      - ./apps/api/prisma/docker-init:/docker-entrypoint-initdb.d:ro
     restart: unless-stopped
     healthcheck:
-      test:
-        [
-          'CMD',
-          'node',
-          '-e',
-          "fetch('http://localhost:3002/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-        ]
-      interval: 30s
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-aureon} -d ${POSTGRES_DB:-aureon}']
+      interval: 10s
       timeout: 5s
-      retries: 3
-      start_period: 10s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  pgdata:

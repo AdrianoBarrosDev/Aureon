@@ -1,97 +1,26 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../../app.js';
+import { prisma } from '../../../database/prisma.js';
 import {
-  closeDatabase,
-  createDatabaseConnection,
-  getDatabase,
-  setDatabase,
-} from '../../../database/connection.js';
-import { DEFAULT_MIGRATIONS_DIR, runMigrations } from '../../../database/migrator.js';
-import { authRateLimiter, generalRateLimiter, sensitiveRateLimiter } from '../../../middlewares/rate-limiter.js';
+  authRateLimiter,
+  generalRateLimiter,
+  sensitiveRateLimiter,
+} from '../../../middlewares/rate-limiter.js';
 import {
   createTestAdminAndLogin,
   extractSessionCookie,
   registerAndLoginUser,
 } from '../../../__tests__/helpers/auth-test-helper.js';
-import {
-  getOrCreateJwtSecret,
-  hashPassword,
-  SESSION_COOKIE_NAME,
-  signJwt,
-} from '../crypto.utils.js';
+import { resetTestDatabase } from '../../../__tests__/helpers/db-test-helper.js';
+import { getOrCreateJwtSecret, SESSION_COOKIE_NAME, signJwt } from '../crypto.utils.js';
 
 describe('Auth, Users & Settings API', () => {
-  beforeEach(() => {
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
+  beforeEach(async () => {
+    await resetTestDatabase();
     generalRateLimiter.reset();
     authRateLimiter.reset();
     sensitiveRateLimiter.reset();
-  });
-
-  afterEach(() => {
-    closeDatabase();
-  });
-
-  it('aplica 016_multi_user_accounts.sql e localMigrationsDir temporária atribuindo registros legados', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aureon-local-mig-'));
-    const db = createDatabaseConnection(':memory:');
-
-    try {
-      // Simula migration local privada gerada dinamicamente sem credenciais fixas no código
-      const adminPassHash = hashPassword('TempSeedPass99');
-      const localSql = `
-        INSERT INTO users (id, name, username, email, password_hash, role, is_active, token_version)
-        VALUES ('usr_seed', 'Seed Admin', 'seed_admin', 'seed@aureon.local', '${adminPassHash}', 'admin', 1, 1);
-
-        UPDATE financial_categories SET user_id = 'usr_seed' WHERE user_id IS NULL;
-
-        INSERT OR IGNORE INTO user_settings (user_id, key, value, updated_at)
-        VALUES (
-          'usr_seed',
-          'app_currency',
-          COALESCE((SELECT value FROM system_settings WHERE key = '_legacy_app_currency'), 'BRL'),
-          datetime('now')
-        );
-        DELETE FROM system_settings WHERE key IN ('_legacy_app_currency', '_legacy_cdi_annual_rate');
-      `;
-      fs.writeFileSync(path.join(tmpDir, '001_seed_test.sql'), localSql, 'utf8');
-
-      const result = runMigrations(db, DEFAULT_MIGRATIONS_DIR, tmpDir);
-      expect(result.applied).toContain('016_multi_user_accounts.sql');
-      expect(result.applied).toContain('local:001_seed_test.sql');
-
-      closeDatabase();
-      setDatabase(db);
-      const app = createApp();
-
-      const loginRes = await request(app)
-        .post('/api/v1/auth/login')
-        .send({ identifier: 'seed_admin', password: 'TempSeedPass99' });
-      expect(loginRes.status).toBe(200);
-      expect(loginRes.body.data.user.role).toBe('admin');
-
-      const cookie = extractSessionCookie(loginRes);
-      const settingsRes = await request(app).get('/api/v1/settings').set('Cookie', cookie);
-      expect(settingsRes.status).toBe(200);
-      expect(settingsRes.body.data.appCurrency).toBe('BRL');
-
-      const catCount = db
-        .prepare("SELECT COUNT(*) as total FROM financial_categories WHERE user_id = 'usr_seed'")
-        .get() as { total: number };
-      expect(catCount.total).toBe(11);
-    } finally {
-      if (db.isOpen) {
-        db.close();
-      }
-      setDatabase(null);
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
   });
 
   it('permite auto-cadastro aberto (1º admin, 2º member), cria categorias/settings e valida sessão por Cookie e Bearer', async () => {
@@ -124,17 +53,16 @@ describe('Auth, Users & Settings API', () => {
     expect(memberSession.user.role).toBe('member');
 
     // Verifica que seedDefaultsForNewUser criou 11 categorias e settings para cada conta
-    const db = getDatabase();
-    const memberCats = db
-      .prepare('SELECT COUNT(*) as total FROM financial_categories WHERE user_id = ?')
-      .get(memberSession.user.id) as { total: number };
-    expect(memberCats.total).toBe(11);
+    const memberCats = await prisma.financialCategory.count({
+      where: { user_id: memberSession.user.id },
+    });
+    expect(memberCats).toBe(11);
 
-    const memberFallbacks = db
-      .prepare(
-        'SELECT fallback_key FROM financial_categories WHERE user_id = ? AND fallback_key IS NOT NULL ORDER BY fallback_key',
-      )
-      .all(memberSession.user.id) as Array<{ fallback_key: string }>;
+    const memberFallbacks = await prisma.financialCategory.findMany({
+      where: { user_id: memberSession.user.id, fallback_key: { not: null } },
+      orderBy: { fallback_key: 'asc' },
+      select: { fallback_key: true },
+    });
     expect(memberFallbacks.map((r) => r.fallback_key)).toEqual(['expense_other', 'income_other']);
 
     // Cookie autentica /auth/status e /auth/me
@@ -378,18 +306,17 @@ describe('Auth, Users & Settings API', () => {
       .send({ currentPassword: 'RootPassword1' });
     expect(deleteOk.status).toBe(200);
 
-    const db = getDatabase();
-    const orphanCats = db
-      .prepare('SELECT COUNT(*) as total FROM financial_categories WHERE user_id = ?')
-      .get(createdUserId) as { total: number };
-    expect(orphanCats.total).toBe(0);
+    const orphanCats = await prisma.financialCategory.count({
+      where: { user_id: createdUserId },
+    });
+    expect(orphanCats).toBe(0);
   });
 
   it('rejeita tokens JWT expirados ou adulterados', async () => {
     const app = createApp();
     const admin = await createTestAdminAndLogin(app);
 
-    const secret = getOrCreateJwtSecret(getDatabase());
+    const secret = await getOrCreateJwtSecret(prisma);
     const expiredToken = signJwt({ sub: admin.user.id, tv: 1, role: 'admin' }, secret, -10);
 
     const resExpired = await request(app)

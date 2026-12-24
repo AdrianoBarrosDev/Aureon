@@ -32,56 +32,56 @@ export class InvestmentController {
 
   // --- Assets ---
 
-  listAssets = (req: Request, res: Response, next: NextFunction): void => {
+  listAssets = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const filters = assetFilterQuerySchema.parse(req.query);
-      const assets = this.service.listAssets(userId, filters);
+      const assets = await this.service.listAssets(userId, filters);
       sendSuccess(res, assets);
     } catch (error) {
       next(error);
     }
   };
 
-  getAssetById = (req: Request, res: Response, next: NextFunction): void => {
+  getAssetById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
-      const detail = this.service.getAssetById(userId, id);
+      const detail = await this.service.getAssetById(userId, id);
       sendSuccess(res, detail);
     } catch (error) {
       next(error);
     }
   };
 
-  createAsset = (req: Request, res: Response, next: NextFunction): void => {
+  createAsset = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = createAssetSchema.parse(req.body);
-      const created = this.service.createAsset(userId, payload);
+      const created = await this.service.createAsset(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  updateAsset = (req: Request, res: Response, next: NextFunction): void => {
+  updateAsset = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateAssetSchema.parse(req.body);
-      const updated = this.service.updateAsset(userId, id, payload);
+      const updated = await this.service.updateAsset(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
     }
   };
 
-  deleteAsset = (req: Request, res: Response, next: NextFunction): void => {
+  deleteAsset = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
-      this.service.deleteAsset(userId, id);
+      await this.service.deleteAsset(userId, id);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -90,45 +90,45 @@ export class InvestmentController {
 
   // --- Transactions ---
 
-  listTransactions = (req: Request, res: Response, next: NextFunction): void => {
+  listTransactions = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const filters = transactionFilterQuerySchema.parse(req.query);
-      const transactions = this.service.listTransactions(userId, filters);
+      const transactions = await this.service.listTransactions(userId, filters);
       sendSuccess(res, transactions);
     } catch (error) {
       next(error);
     }
   };
 
-  recordTransaction = (req: Request, res: Response, next: NextFunction): void => {
+  recordTransaction = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = createInvestmentTransactionSchema.parse(req.body);
-      const result = this.service.recordTransaction(userId, payload);
+      const result = await this.service.recordTransaction(userId, payload);
       sendSuccess(res, result, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  updateTransaction = (req: Request, res: Response, next: NextFunction): void => {
+  updateTransaction = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateInvestmentTransactionSchema.parse(req.body);
-      const result = this.service.updateTransaction(userId, id, payload);
+      const result = await this.service.updateTransaction(userId, id, payload);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
     }
   };
 
-  deleteTransaction = (req: Request, res: Response, next: NextFunction): void => {
+  deleteTransaction = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
-      const result = this.service.deleteTransaction(userId, id);
+      const result = await this.service.deleteTransaction(userId, id);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -137,10 +137,10 @@ export class InvestmentController {
 
   // --- Portfolio ---
 
-  getPortfolio = (req: Request, res: Response, next: NextFunction): void => {
+  getPortfolio = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
-      const portfolio = this.service.getPortfolio(userId);
+      const portfolio = await this.service.getPortfolio(userId);
       sendSuccess(res, portfolio);
     } catch (error) {
       next(error);

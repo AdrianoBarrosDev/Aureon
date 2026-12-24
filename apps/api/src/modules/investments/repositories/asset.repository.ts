@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { Asset as PrismaAsset, Prisma } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { Asset, AssetType } from '../types/index.js';
 
 export interface CreateAssetDTO {
@@ -22,96 +23,109 @@ export interface AssetFilterOptions {
   search?: string;
 }
 
-const ASSET_SELECT_COLUMNS =
-  'id, user_id, ticker, name, asset_type, description, created_at, updated_at';
+function mapAsset(row: PrismaAsset): Asset {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    ticker: row.ticker,
+    name: row.name,
+    asset_type: row.asset_type as AssetType,
+    description: row.description,
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export class AssetRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(userId: string, filters: AssetFilterOptions = {}): Asset[] {
-    const conditions: string[] = ['user_id = ?'];
-    const params: string[] = [userId];
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
+  }
+
+  async findAll(
+    userId: string,
+    filters: AssetFilterOptions = {},
+    tx?: DbClient,
+  ): Promise<Asset[]> {
+    const where: Prisma.AssetWhereInput = { user_id: userId };
 
     if (filters.assetType) {
-      conditions.push('asset_type = ?');
-      params.push(filters.assetType);
+      where.asset_type = filters.assetType;
     }
 
     if (filters.search && filters.search.trim().length > 0) {
-      conditions.push('(UPPER(ticker) LIKE ? OR UPPER(name) LIKE ?)');
-      const pattern = `%${filters.search.trim().toUpperCase()}%`;
-      params.push(pattern, pattern);
+      const term = filters.search.trim();
+      where.OR = [
+        { ticker: { contains: term, mode: 'insensitive' } },
+        { name: { contains: term, mode: 'insensitive' } },
+      ];
     }
 
-    const stmt = this.db.prepare(`
-      SELECT ${ASSET_SELECT_COLUMNS}
-      FROM assets
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY ticker ASC
-    `);
-    return stmt.all(...params) as unknown as Asset[];
+    const rows = await this.client(tx).asset.findMany({
+      where,
+      orderBy: { ticker: 'asc' },
+    });
+    return rows.map(mapAsset);
   }
 
-  findById(userId: string, id: string): Asset | null {
-    const stmt = this.db.prepare(`
-      SELECT ${ASSET_SELECT_COLUMNS}
-      FROM assets
-      WHERE id = ? AND user_id = ?
-    `);
-    const result = stmt.get(id, userId) as unknown as Asset | undefined;
-    return result ?? null;
+  async findById(userId: string, id: string, tx?: DbClient): Promise<Asset | null> {
+    const row = await this.client(tx).asset.findFirst({
+      where: { id, user_id: userId },
+    });
+    return row ? mapAsset(row) : null;
   }
 
-  findByTicker(userId: string, ticker: string): Asset | null {
-    const stmt = this.db.prepare(`
-      SELECT ${ASSET_SELECT_COLUMNS}
-      FROM assets
-      WHERE user_id = ? AND UPPER(ticker) = UPPER(?)
-    `);
-    const result = stmt.get(userId, ticker) as unknown as Asset | undefined;
-    return result ?? null;
+  async findByTicker(userId: string, ticker: string, tx?: DbClient): Promise<Asset | null> {
+    const row = await this.client(tx).asset.findFirst({
+      where: {
+        user_id: userId,
+        ticker: { equals: ticker.trim(), mode: 'insensitive' },
+      },
+    });
+    return row ? mapAsset(row) : null;
   }
 
-  create(userId: string, dto: CreateAssetDTO): Asset {
-    const id = dto.id ?? randomUUID();
-    const stmt = this.db.prepare(`
-      INSERT INTO assets (id, user_id, ticker, name, asset_type, description)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(id, userId, dto.ticker.toUpperCase(), dto.name, dto.asset_type, dto.description ?? null);
-
-    const created = this.findById(userId, id);
-    if (!created) {
-      throw new Error(`Falha ao recuperar ativo recém-criado com id ${id}`);
-    }
-    return created;
+  async create(userId: string, dto: CreateAssetDTO, tx?: DbClient): Promise<Asset> {
+    const created = await this.client(tx).asset.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        ticker: dto.ticker.toUpperCase(),
+        name: dto.name,
+        asset_type: dto.asset_type,
+        description: dto.description ?? null,
+      },
+    });
+    return mapAsset(created);
   }
 
-  update(userId: string, id: string, dto: UpdateAssetDTO): Asset | null {
-    const existing = this.findById(userId, id);
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateAssetDTO,
+    tx?: DbClient,
+  ): Promise<Asset | null> {
+    const database = this.client(tx);
+    const existing = await this.findById(userId, id, database);
     if (!existing) return null;
 
-    const ticker = dto.ticker !== undefined ? dto.ticker.toUpperCase() : existing.ticker;
-    const name = dto.name !== undefined ? dto.name : existing.name;
-    const assetType = dto.asset_type !== undefined ? dto.asset_type : existing.asset_type;
-    const description = dto.description !== undefined ? dto.description : existing.description;
-
-    const stmt = this.db.prepare(`
-      UPDATE assets
-      SET ticker = ?, name = ?, asset_type = ?, description = ?, updated_at = datetime('now')
-      WHERE id = ? AND user_id = ?
-    `);
-    stmt.run(ticker, name, assetType, description, id, userId);
-
-    return this.findById(userId, id);
+    const updated = await database.asset.update({
+      where: { id },
+      data: {
+        ticker: dto.ticker !== undefined ? dto.ticker.toUpperCase() : existing.ticker,
+        name: dto.name !== undefined ? dto.name : existing.name,
+        asset_type: dto.asset_type !== undefined ? dto.asset_type : existing.asset_type,
+        description: dto.description !== undefined ? dto.description : existing.description,
+      },
+    });
+    return mapAsset(updated);
   }
 
-  delete(userId: string, id: string): boolean {
-    const stmt = this.db.prepare(`
-      DELETE FROM assets
-      WHERE id = ? AND user_id = ?
-    `);
-    const info = stmt.run(id, userId) as { changes?: number };
-    return (info.changes ?? 0) > 0;
+  async delete(userId: string, id: string, tx?: DbClient): Promise<boolean> {
+    const result = await this.client(tx).asset.deleteMany({
+      where: { id, user_id: userId },
+    });
+    return result.count > 0;
   }
 }

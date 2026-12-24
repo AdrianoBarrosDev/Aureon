@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { getDatabase } from '../../../database/connection.js';
+import { prisma, type DbClient } from '../../../database/prisma.js';
 
 export interface SystemSettingRow {
   key: string;
@@ -15,41 +14,36 @@ export interface UserSettingRow {
 }
 
 export class SettingsRepository {
-  private getDb(db?: DatabaseSync): DatabaseSync {
-    return db ?? getDatabase();
+  private getDb(db?: DbClient): DbClient {
+    return db ?? prisma;
   }
 
-  getSystem(key: string, db?: DatabaseSync): string | null {
-    const database = this.getDb(db);
-    const row = database
-      .prepare('SELECT value FROM system_settings WHERE key = ?')
-      .get(key) as { value: string } | undefined;
+  async getSystem(key: string, db?: DbClient): Promise<string | null> {
+    const row = await this.getDb(db).systemSetting.findUnique({
+      where: { key },
+      select: { value: true },
+    });
     return row ? row.value : null;
   }
 
-  setSystem(key: string, value: string, db?: DatabaseSync): void {
-    const database = this.getDb(db);
-    database
-      .prepare(
-        `INSERT INTO system_settings (key, value, updated_at)
-         VALUES (?, ?, datetime('now'))
-         ON CONFLICT(key) DO UPDATE SET
-           value = excluded.value,
-           updated_at = datetime('now')`,
-      )
-      .run(key, value);
+  async setSystem(key: string, value: string, db?: DbClient): Promise<void> {
+    await this.getDb(db).systemSetting.upsert({
+      where: { key },
+      create: { key, value },
+      update: { value },
+    });
   }
 
-  deleteSystem(key: string, db?: DatabaseSync): void {
-    const database = this.getDb(db);
-    database.prepare('DELETE FROM system_settings WHERE key = ?').run(key);
+  async deleteSystem(key: string, db?: DbClient): Promise<void> {
+    await this.getDb(db).systemSetting.deleteMany({
+      where: { key },
+    });
   }
 
-  getAllSystem(db?: DatabaseSync): Record<string, string> {
-    const database = this.getDb(db);
-    const rows = database
-      .prepare('SELECT key, value FROM system_settings')
-      .all() as unknown as Array<{ key: string; value: string }>;
+  async getAllSystem(db?: DbClient): Promise<Record<string, string>> {
+    const rows = await this.getDb(db).systemSetting.findMany({
+      select: { key: true, value: true },
+    });
 
     const result: Record<string, string> = {};
     for (const row of rows) {
@@ -58,37 +52,33 @@ export class SettingsRepository {
     return result;
   }
 
-  getUser(userId: string, key: string, db?: DatabaseSync): string | null {
-    const database = this.getDb(db);
-    const row = database
-      .prepare('SELECT value FROM user_settings WHERE user_id = ? AND key = ?')
-      .get(userId, key) as { value: string } | undefined;
+  async getUser(userId: string, key: string, db?: DbClient): Promise<string | null> {
+    const row = await this.getDb(db).userSetting.findUnique({
+      where: { user_id_key: { user_id: userId, key } },
+      select: { value: true },
+    });
     return row ? row.value : null;
   }
 
-  setUser(userId: string, key: string, value: string, db?: DatabaseSync): void {
-    const database = this.getDb(db);
-    database
-      .prepare(
-        `INSERT INTO user_settings (user_id, key, value, updated_at)
-         VALUES (?, ?, ?, datetime('now'))
-         ON CONFLICT(user_id, key) DO UPDATE SET
-           value = excluded.value,
-           updated_at = datetime('now')`,
-      )
-      .run(userId, key, value);
+  async setUser(userId: string, key: string, value: string, db?: DbClient): Promise<void> {
+    await this.getDb(db).userSetting.upsert({
+      where: { user_id_key: { user_id: userId, key } },
+      create: { user_id: userId, key, value },
+      update: { value },
+    });
   }
 
-  deleteUser(userId: string, key: string, db?: DatabaseSync): void {
-    const database = this.getDb(db);
-    database.prepare('DELETE FROM user_settings WHERE user_id = ? AND key = ?').run(userId, key);
+  async deleteUser(userId: string, key: string, db?: DbClient): Promise<void> {
+    await this.getDb(db).userSetting.deleteMany({
+      where: { user_id: userId, key },
+    });
   }
 
-  getAllUser(userId: string, db?: DatabaseSync): Record<string, string> {
-    const database = this.getDb(db);
-    const rows = database
-      .prepare('SELECT key, value FROM user_settings WHERE user_id = ?')
-      .all(userId) as unknown as Array<{ key: string; value: string }>;
+  async getAllUser(userId: string, db?: DbClient): Promise<Record<string, string>> {
+    const rows = await this.getDb(db).userSetting.findMany({
+      where: { user_id: userId },
+      select: { key: true, value: true },
+    });
 
     const result: Record<string, string> = {};
     for (const row of rows) {

@@ -26,6 +26,16 @@ export class ApiClientError extends Error {
   }
 }
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${API_BASE_URL}${normalizedPath}`;
+}
+
 const SESSION_EXPIRED_CODES = new Set(['AUTH_REQUIRED', 'INVALID_SESSION']);
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -35,7 +45,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiUrl(path), {
     ...init,
     credentials: init?.credentials ?? 'include',
     headers: {

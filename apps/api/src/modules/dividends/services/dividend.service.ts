@@ -1,11 +1,10 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../../core/errors/app-error.js';
 import {
   aggregatePassiveIncome,
   calculateDividendTotal,
   calculateEligiblePositionOnDate,
 } from '../../../core/financial-engine/dividends.js';
-import { getDatabase, runTransaction } from '../../../database/connection.js';
+import { prisma, runTransaction, type DbClient } from '../../../database/prisma.js';
 import { CashTransactionRepository } from '../../finance/repositories/cash-transaction.repository.js';
 import { AssetRepository } from '../../investments/repositories/asset.repository.js';
 import { InvestmentTransactionRepository } from '../../investments/repositories/investment-transaction.repository.js';
@@ -66,50 +65,63 @@ export class DividendService {
   private readonly txRepo: InvestmentTransactionRepository;
   private readonly cashTxRepo: CashTransactionRepository;
 
-  constructor(private readonly db: DatabaseSync = getDatabase()) {
+  constructor(db: DbClient = prisma) {
     this.dividendRepo = new DividendRepository(db);
     this.assetRepo = new AssetRepository(db);
     this.txRepo = new InvestmentTransactionRepository(db);
     this.cashTxRepo = new CashTransactionRepository(db);
   }
 
-  private ensureCashCreditForPaidDividend(userId: string, dividend: DividendWithAsset): void {
-    const existingCash = this.cashTxRepo.findByReference(userId, 'dividend', dividend.id);
+  private async ensureCashCreditForPaidDividend(
+    userId: string,
+    dividend: DividendWithAsset,
+    tx: DbClient,
+  ): Promise<void> {
+    const existingCash = await this.cashTxRepo.findByReference(userId, 'dividend', dividend.id, tx);
     if (existingCash) {
       return;
     }
 
     const label = EVENT_TYPE_LABELS[dividend.event_type] ?? 'Provento';
-    this.cashTxRepo.create(userId, {
-      transaction_type: 'inflow',
-      amount_cents: dividend.total_amount_cents,
-      transaction_date: dividend.payment_date,
-      description: `${label} - ${dividend.ticker}`,
-      reference_type: 'dividend',
-      reference_id: dividend.id,
-    });
+    await this.cashTxRepo.create(
+      userId,
+      {
+        transaction_type: 'inflow',
+        amount_cents: dividend.total_amount_cents,
+        transaction_date: dividend.payment_date,
+        description: `${label} - ${dividend.ticker}`,
+        reference_type: 'dividend',
+        reference_id: dividend.id,
+      },
+      tx,
+    );
   }
 
-  listDividends(userId: string, filters?: DividendFilterOptions): DividendWithAsset[] {
+  async listDividends(
+    userId: string,
+    filters?: DividendFilterOptions,
+  ): Promise<DividendWithAsset[]> {
     return this.dividendRepo.findAll(userId, filters);
   }
 
-  getDividendById(userId: string, id: string): DividendWithAsset {
-    const dividend = this.dividendRepo.findById(userId, id);
+  async getDividendById(userId: string, id: string): Promise<DividendWithAsset> {
+    const dividend = await this.dividendRepo.findById(userId, id);
     if (!dividend) {
       throw AppError.notFound('Provento não encontrado', 'DIVIDEND_NOT_FOUND');
     }
     return dividend;
   }
 
-  getUpcoming(
+  async getUpcoming(
     userId: string,
     currentDate: string = new Date().toISOString().slice(0, 10),
     year?: number,
-  ): DividendsUpcomingResponse {
+  ): Promise<DividendsUpcomingResponse> {
     const targetYear = year ?? Number(currentDate.slice(0, 4));
-    const dividends = this.dividendRepo.findUpcoming(userId, currentDate);
-    const allDividends = this.dividendRepo.findAll(userId, {});
+    const [dividends, allDividends] = await Promise.all([
+      this.dividendRepo.findUpcoming(userId, currentDate),
+      this.dividendRepo.findAll(userId, {}),
+    ]);
     const metrics = aggregatePassiveIncome(allDividends, targetYear, currentDate);
 
     return {
@@ -118,10 +130,12 @@ export class DividendService {
     };
   }
 
-  getHistory(userId: string, year?: number): DividendsHistoryResponse {
+  async getHistory(userId: string, year?: number): Promise<DividendsHistoryResponse> {
     const targetYear = year ?? new Date().getUTCFullYear();
-    const dividends = this.dividendRepo.findHistory(userId, targetYear);
-    const allYearDividends = this.dividendRepo.findAll(userId, { year: targetYear });
+    const [dividends, allYearDividends] = await Promise.all([
+      this.dividendRepo.findHistory(userId, targetYear),
+      this.dividendRepo.findAll(userId, { year: targetYear }),
+    ]);
     const metrics = aggregatePassiveIncome(allYearDividends, targetYear);
 
     return {
@@ -131,15 +145,15 @@ export class DividendService {
     };
   }
 
-  createDividend(userId: string, input: CreateDividendInput): DividendWithAsset {
-    const asset = this.assetRepo.findById(userId, input.asset_id);
+  async createDividend(userId: string, input: CreateDividendInput): Promise<DividendWithAsset> {
+    const asset = await this.assetRepo.findById(userId, input.asset_id);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     let quantityReference = input.quantity_reference;
     if (quantityReference === undefined) {
-      const transactions = this.txRepo.findByAssetIdChronological(userId, input.asset_id);
+      const transactions = await this.txRepo.findByAssetIdChronological(userId, input.asset_id);
       quantityReference = calculateEligiblePositionOnDate(transactions, input.com_date);
 
       if (quantityReference <= 0) {
@@ -150,43 +164,48 @@ export class DividendService {
       }
     }
 
-    const totalAmountCents = calculateDividendTotal(
-      input.amount_per_unit_cents,
-      quantityReference,
-    );
+    const totalAmountCents = calculateDividendTotal(input.amount_per_unit_cents, quantityReference);
     const paymentStatus: DividendPaymentStatus = input.payment_status ?? 'announced';
 
-    return runTransaction(() => {
-      const created = this.dividendRepo.create(userId, {
-        asset_id: input.asset_id,
-        event_type: input.event_type,
-        amount_per_unit_cents: input.amount_per_unit_cents,
-        quantity_reference: quantityReference,
-        total_amount_cents: totalAmountCents,
-        announcement_date: input.announcement_date ?? null,
-        com_date: input.com_date,
-        ex_date: input.ex_date ?? null,
-        payment_date: input.payment_date,
-        payment_status: paymentStatus,
-        notes: input.notes ?? null,
-      });
+    return runTransaction(async (tx) => {
+      const created = await this.dividendRepo.create(
+        userId,
+        {
+          asset_id: input.asset_id,
+          event_type: input.event_type,
+          amount_per_unit_cents: input.amount_per_unit_cents,
+          quantity_reference: quantityReference,
+          total_amount_cents: totalAmountCents,
+          announcement_date: input.announcement_date ?? null,
+          com_date: input.com_date,
+          ex_date: input.ex_date ?? null,
+          payment_date: input.payment_date,
+          payment_status: paymentStatus,
+          notes: input.notes ?? null,
+        },
+        tx,
+      );
 
       if (created.payment_status === 'paid') {
-        this.ensureCashCreditForPaidDividend(userId, created);
+        await this.ensureCashCreditForPaidDividend(userId, created, tx);
       }
 
       return created;
-    }, this.db);
+    });
   }
 
-  updateDividend(userId: string, id: string, input: UpdateDividendInput): DividendWithAsset {
-    const existing = this.dividendRepo.findById(userId, id);
+  async updateDividend(
+    userId: string,
+    id: string,
+    input: UpdateDividendInput,
+  ): Promise<DividendWithAsset> {
+    const existing = await this.dividendRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Provento não encontrado', 'DIVIDEND_NOT_FOUND');
     }
 
     if (input.asset_id && input.asset_id !== existing.asset_id) {
-      const asset = this.assetRepo.findById(userId, input.asset_id);
+      const asset = await this.assetRepo.findById(userId, input.asset_id);
       if (!asset) {
         throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
       }
@@ -196,42 +215,52 @@ export class DividendService {
     const nextQuantity = input.quantity_reference ?? existing.quantity_reference;
     const nextTotal = calculateDividendTotal(nextAmountPerUnit, nextQuantity);
 
-    return runTransaction(() => {
-      const updated = this.dividendRepo.update(userId, id, {
-        ...input,
-        total_amount_cents: nextTotal,
-      });
+    return runTransaction(async (tx) => {
+      const updated = await this.dividendRepo.update(
+        userId,
+        id,
+        {
+          ...input,
+          total_amount_cents: nextTotal,
+        },
+        tx,
+      );
 
       if (!updated) {
         throw AppError.notFound('Provento não encontrado', 'DIVIDEND_NOT_FOUND');
       }
 
       // Sincroniza crédito em caixa evitando duplicidade
-      this.cashTxRepo.deleteByReference(userId, 'dividend', id);
+      await this.cashTxRepo.deleteByReference(userId, 'dividend', id, tx);
       if (updated.payment_status === 'paid') {
-        this.ensureCashCreditForPaidDividend(userId, updated);
+        await this.ensureCashCreditForPaidDividend(userId, updated, tx);
       }
 
       return updated;
-    }, this.db);
+    });
   }
 
-  markAsPaid(userId: string, id: string, paymentDate?: string): DividendWithAsset {
+  async markAsPaid(userId: string, id: string, paymentDate?: string): Promise<DividendWithAsset> {
     return this.updateStatus(userId, id, { payment_status: 'paid', payment_date: paymentDate });
   }
 
-  updateStatus(userId: string, id: string, input: UpdateDividendStatusInput): DividendWithAsset {
-    const existing = this.dividendRepo.findById(userId, id);
+  async updateStatus(
+    userId: string,
+    id: string,
+    input: UpdateDividendStatusInput,
+  ): Promise<DividendWithAsset> {
+    const existing = await this.dividendRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Provento não encontrado', 'DIVIDEND_NOT_FOUND');
     }
 
-    return runTransaction(() => {
-      const updated = this.dividendRepo.updateStatus(
+    return runTransaction(async (tx) => {
+      const updated = await this.dividendRepo.updateStatus(
         userId,
         id,
         input.payment_status,
         input.payment_date,
+        tx,
       );
 
       if (!updated) {
@@ -239,24 +268,24 @@ export class DividendService {
       }
 
       if (updated.payment_status === 'paid') {
-        this.ensureCashCreditForPaidDividend(userId, updated);
+        await this.ensureCashCreditForPaidDividend(userId, updated, tx);
       } else {
-        this.cashTxRepo.deleteByReference(userId, 'dividend', id);
+        await this.cashTxRepo.deleteByReference(userId, 'dividend', id, tx);
       }
 
       return updated;
-    }, this.db);
+    });
   }
 
-  deleteDividend(userId: string, id: string): void {
-    const existing = this.dividendRepo.findById(userId, id);
+  async deleteDividend(userId: string, id: string): Promise<void> {
+    const existing = await this.dividendRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Provento não encontrado', 'DIVIDEND_NOT_FOUND');
     }
 
-    runTransaction(() => {
-      this.cashTxRepo.deleteByReference(userId, 'dividend', id);
-      this.dividendRepo.delete(userId, id);
-    }, this.db);
+    await runTransaction(async (tx) => {
+      await this.cashTxRepo.deleteByReference(userId, 'dividend', id, tx);
+      await this.dividendRepo.delete(userId, id, tx);
+    });
   }
 }

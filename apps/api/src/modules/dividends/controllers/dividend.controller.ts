@@ -30,90 +30,90 @@ function requireUserId(req: Request): string {
 export class DividendController {
   constructor(private readonly service: DividendService = new DividendService()) {}
 
-  list = (req: Request, res: Response, next: NextFunction): void => {
+  list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const filters = dividendFilterQuerySchema.parse(req.query);
-      const dividends = this.service.listDividends(userId, filters);
+      const dividends = await this.service.listDividends(userId, filters);
       sendSuccess(res, dividends);
     } catch (error) {
       next(error);
     }
   };
 
-  getUpcoming = (req: Request, res: Response, next: NextFunction): void => {
+  getUpcoming = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const query = dividendUpcomingQuerySchema.parse(req.query);
-      const result = this.service.getUpcoming(userId, query.currentDate, query.year);
+      const result = await this.service.getUpcoming(userId, query.currentDate, query.year);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
     }
   };
 
-  getHistory = (req: Request, res: Response, next: NextFunction): void => {
+  getHistory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const query = dividendHistoryQuerySchema.parse(req.query);
-      const result = this.service.getHistory(userId, query.year);
+      const result = await this.service.getHistory(userId, query.year);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
     }
   };
 
-  getById = (req: Request, res: Response, next: NextFunction): void => {
+  getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
-      const dividend = this.service.getDividendById(userId, id);
+      const dividend = await this.service.getDividendById(userId, id);
       sendSuccess(res, dividend);
     } catch (error) {
       next(error);
     }
   };
 
-  create = (req: Request, res: Response, next: NextFunction): void => {
+  create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = createDividendSchema.parse(req.body);
-      const created = this.service.createDividend(userId, payload);
+      const created = await this.service.createDividend(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  update = (req: Request, res: Response, next: NextFunction): void => {
+  update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateDividendSchema.parse(req.body);
-      const updated = this.service.updateDividend(userId, id, payload);
+      const updated = await this.service.updateDividend(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
     }
   };
 
-  updateStatus = (req: Request, res: Response, next: NextFunction): void => {
+  updateStatus = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateDividendStatusSchema.parse(req.body);
-      const updated = this.service.updateStatus(userId, id, payload);
+      const updated = await this.service.updateStatus(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
     }
   };
 
-  remove = (req: Request, res: Response, next: NextFunction): void => {
+  remove = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
-      this.service.deleteDividend(userId, id);
+      await this.service.deleteDividend(userId, id);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);

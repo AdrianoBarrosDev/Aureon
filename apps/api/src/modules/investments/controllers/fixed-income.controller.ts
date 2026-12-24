@@ -44,28 +44,28 @@ function requireUserId(req: Request): string {
 export class FixedIncomeController {
   constructor(private readonly service: FixedIncomeService = new FixedIncomeService()) {}
 
-  list = (req: Request, res: Response, next: NextFunction): void => {
+  list = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
-      const data = this.service.list(userId);
+      const data = await this.service.list(userId);
       sendSuccess(res, data);
     } catch (error) {
       next(error);
     }
   };
 
-  create = (req: Request, res: Response, next: NextFunction): void => {
+  create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = createFixedIncomeSchema.parse(req.body);
-      const created = this.service.create(userId, payload);
+      const created = await this.service.create(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  redeem = (req: Request, res: Response, next: NextFunction): void => {
+  redeem = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = req.params.id;
@@ -73,41 +73,42 @@ export class FixedIncomeController {
         throw AppError.badRequest('ID obrigatório', 'INVALID_ID');
       }
       const payload = redeemFixedIncomeSchema.parse(req.body);
-      const result = this.service.redeem(userId, id, payload);
+      const result = await this.service.redeem(userId, id, payload);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
     }
   };
 
-  delete = (req: Request, res: Response, next: NextFunction): void => {
+  delete = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = req.params.id;
       if (!id || typeof id !== 'string') {
         throw AppError.badRequest('ID obrigatório', 'INVALID_ID');
       }
-      const result = this.service.delete(userId, id);
+      const result = await this.service.delete(userId, id);
       sendSuccess(res, result);
     } catch (error) {
       next(error);
     }
   };
 
-  getSettings = (req: Request, res: Response, next: NextFunction): void => {
+  getSettings = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
-      sendSuccess(res, { cdi_annual_rate: this.service.getCdiAnnualRate(userId) });
+      const cdiAnnualRate = await this.service.getCdiAnnualRate(userId);
+      sendSuccess(res, { cdi_annual_rate: cdiAnnualRate });
     } catch (error) {
       next(error);
     }
   };
 
-  updateSettings = (req: Request, res: Response, next: NextFunction): void => {
+  updateSettings = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = updateSettingsSchema.parse(req.body);
-      const updated = this.service.updateSettings(userId, payload.cdi_annual_rate);
+      const updated = await this.service.updateSettings(userId, payload.cdi_annual_rate);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);

@@ -1,27 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../../app.js';
-import {
-  closeDatabase,
-  createDatabaseConnection,
-  getDatabase,
-  setDatabase,
-} from '../../../database/connection.js';
-import { runMigrations } from '../../../database/migrator.js';
+import { prisma } from '../../../database/prisma.js';
 import {
   createTestAdminAndLogin,
   registerAndLoginUser,
 } from '../../../__tests__/helpers/auth-test-helper.js';
+import { resetTestDatabase } from '../../../__tests__/helpers/db-test-helper.js';
 
 describe('Dashboard REST API (/api/v1/dashboard)', () => {
-  beforeEach(() => {
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
-  });
-
-  afterEach(() => {
-    closeDatabase();
+  beforeEach(async () => {
+    await resetTestDatabase();
   });
 
   it('rejeita acesso sem autenticação com 401', async () => {
@@ -235,11 +224,9 @@ describe('Dashboard REST API (/api/v1/dashboard)', () => {
     expect(eventsB.body.data.events).toEqual([]);
 
     // Dois snapshots independentes para a mesma data no banco (um por usuário)
-    const snapshotsCount = (
-      getDatabase()
-        .prepare('SELECT COUNT(*) AS cnt FROM patrimonial_snapshots WHERE reference_date = ?')
-        .get('2026-05-10') as { cnt: number }
-    ).cnt;
+    const snapshotsCount = await prisma.patrimonialSnapshot.count({
+      where: { reference_date: '2026-05-10' },
+    });
     expect(snapshotsCount).toBe(2);
   });
 });

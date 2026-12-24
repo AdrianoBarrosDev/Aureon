@@ -83,46 +83,46 @@ export class FinanceController {
 
   // --- Categories ---
 
-  listCategories = (req: Request, res: Response, next: NextFunction): void => {
+  listCategories = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const { type } = categoryTypeQuerySchema.parse(req.query);
-      const categories = this.service.listCategories(userId, type);
+      const categories = await this.service.listCategories(userId, type);
       sendSuccess(res, categories);
     } catch (error) {
       next(error);
     }
   };
 
-  createCategory = (req: Request, res: Response, next: NextFunction): void => {
+  createCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = createCategorySchema.parse(req.body);
-      const created = this.service.createCategory(userId, payload);
+      const created = await this.service.createCategory(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  updateCategory = (req: Request, res: Response, next: NextFunction): void => {
+  updateCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateCategorySchema.parse(req.body);
-      const updated = this.service.updateCategory(userId, id, payload);
+      const updated = await this.service.updateCategory(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
     }
   };
 
-  deleteCategory = (req: Request, res: Response, next: NextFunction): void => {
+  deleteCategory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const reassign = req.query.reassign === 'true';
-      const result = this.service.deleteCategory(userId, id, { reassign });
+      const result = await this.service.deleteCategory(userId, id, { reassign });
       sendSuccess(res, result);
     } catch (error) {
       next(error);
@@ -131,46 +131,46 @@ export class FinanceController {
 
   // --- Incomes ---
 
-  listIncomes = (req: Request, res: Response, next: NextFunction): void => {
+  listIncomes = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const filters = financeFilterQuerySchema.parse(req.query);
-      const incomes = this.service.listIncomes(userId, filters);
+      const incomes = await this.service.listIncomes(userId, filters);
       sendSuccess(res, incomes);
     } catch (error) {
       next(error);
     }
   };
 
-  createIncome = (req: Request, res: Response, next: NextFunction): void => {
+  createIncome = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = createIncomeSchema.parse(req.body);
-      const created = this.service.createIncome(userId, payload);
+      const created = await this.service.createIncome(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  updateIncome = (req: Request, res: Response, next: NextFunction): void => {
+  updateIncome = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateIncomeSchema.parse(req.body);
-      const updated = this.service.updateIncome(userId, id, payload);
+      const updated = await this.service.updateIncome(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
     }
   };
 
-  deleteIncome = (req: Request, res: Response, next: NextFunction): void => {
+  deleteIncome = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const scope = parseDeleteScope(req.query.scope);
-      this.service.deleteIncome(userId, id, scope);
+      await this.service.deleteIncome(userId, id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -179,46 +179,46 @@ export class FinanceController {
 
   // --- Expenses ---
 
-  listExpenses = (req: Request, res: Response, next: NextFunction): void => {
+  listExpenses = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const filters = expenseFilterQuerySchema.parse(req.query);
-      const expenses = this.service.listExpenses(userId, filters);
+      const expenses = await this.service.listExpenses(userId, filters);
       sendSuccess(res, expenses);
     } catch (error) {
       next(error);
     }
   };
 
-  createExpense = (req: Request, res: Response, next: NextFunction): void => {
+  createExpense = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const payload = createExpenseSchema.parse(req.body);
-      const created = this.service.createExpense(userId, payload);
+      const created = await this.service.createExpense(userId, payload);
       sendSuccess(res, created, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  updateExpense = (req: Request, res: Response, next: NextFunction): void => {
+  updateExpense = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const payload = updateExpenseSchema.parse(req.body);
-      const updated = this.service.updateExpense(userId, id, payload);
+      const updated = await this.service.updateExpense(userId, id, payload);
       sendSuccess(res, updated);
     } catch (error) {
       next(error);
     }
   };
 
-  deleteExpense = (req: Request, res: Response, next: NextFunction): void => {
+  deleteExpense = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const scope = parseDeleteScope(req.query.scope);
-      this.service.deleteExpense(userId, id, scope);
+      await this.service.deleteExpense(userId, id, scope);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
@@ -227,11 +227,11 @@ export class FinanceController {
 
   // --- Transactions ---
 
-  listTransactions = (req: Request, res: Response, next: NextFunction): void => {
+  listTransactions = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const filters = transactionFilterQuerySchema.parse(req.query);
-      const transactions = this.service.listTransactions(userId, filters);
+      const transactions = await this.service.listTransactions(userId, filters);
       sendSuccess(res, transactions);
     } catch (error) {
       next(error);
@@ -240,18 +240,22 @@ export class FinanceController {
 
   // --- Summary ---
 
-  getSummary = (req: Request, res: Response, next: NextFunction): void => {
+  getSummary = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const { year, month } = summaryQuerySchema.parse(req.query);
-      const summary = this.service.getSummary(userId, year, month);
+      const summary = await this.service.getSummary(userId, year, month);
       sendSuccess(res, summary);
     } catch (error) {
       next(error);
     }
   };
 
-  getExpenseAnalytics = (req: Request, res: Response, next: NextFunction): void => {
+  getExpenseAnalytics = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const now = new Date();
@@ -272,7 +276,7 @@ export class FinanceController {
             : now.getMonth() + 1
           : undefined;
 
-      const analytics = this.service.getExpenseAnalytics(userId, { mode, year, month });
+      const analytics = await this.service.getExpenseAnalytics(userId, { mode, year, month });
       sendSuccess(res, analytics);
     } catch (error) {
       next(error);

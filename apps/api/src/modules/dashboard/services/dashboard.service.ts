@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { Decimal } from 'decimal.js';
 import { calculatePositionAndAveragePrice } from '../../../core/financial-engine/average-price.js';
 import { calculateFixedIncomeValuation } from '../../../core/financial-engine/business-days.js';
@@ -8,7 +7,7 @@ import {
   calculatePatrimonyGrowthDecomposition,
   consolidateTotalPatrimony,
 } from '../../../core/financial-engine/patrimony.js';
-import { getDatabase } from '../../../database/connection.js';
+import { prisma, type DbClient } from '../../../database/prisma.js';
 import { CreditCardRepository } from '../../credit-cards/repositories/credit-card.repository.js';
 import { DividendService } from '../../dividends/services/dividend.service.js';
 import { CashTransactionRepository } from '../../finance/repositories/cash-transaction.repository.js';
@@ -90,7 +89,7 @@ export class DashboardService {
   private readonly fixedIncomeRepo: FixedIncomeRepository;
   private readonly fixedIncomeService: FixedIncomeService;
 
-  constructor(db: DatabaseSync = getDatabase()) {
+  constructor(db: DbClient = prisma) {
     this.snapshotRepo = new SnapshotRepository(db);
     this.financeService = new FinanceService(db);
     this.investmentService = new InvestmentService(db);
@@ -123,22 +122,26 @@ export class DashboardService {
     }
   }
 
-  getSummary(
+  async getSummary(
     userId: string,
     referenceDate: string = new Date().toISOString().slice(0, 10),
-  ): DashboardSummaryResponse {
+  ): Promise<DashboardSummaryResponse> {
     const year = Number(referenceDate.slice(0, 4));
     const month = Number(referenceDate.slice(5, 7));
-
-    const financeSummary = this.financeService.getSummary(userId, year, month, referenceDate);
-    const portfolio = this.investmentService.getPortfolio(userId);
-    const fixedIncome = this.fixedIncomeService.list(userId, referenceDate);
     const lastDayPrevMonth = new Date(Date.UTC(year, month - 1, 0)).toISOString().slice(0, 10);
-    const fixedIncomePrevMonth = this.fixedIncomeService.list(userId, lastDayPrevMonth);
+
+    const [financeSummary, portfolio, fixedIncome, fixedIncomePrevMonth, dividendsUpcoming] =
+      await Promise.all([
+        this.financeService.getSummary(userId, year, month, referenceDate),
+        this.investmentService.getPortfolio(userId),
+        this.fixedIncomeService.list(userId, referenceDate),
+        this.fixedIncomeService.list(userId, lastDayPrevMonth),
+        this.dividendService.getUpcoming(userId, referenceDate, year),
+      ]);
+
     const fixedIncomeMonthYieldCents =
       fixedIncome.summary.total_current_value_cents -
       fixedIncomePrevMonth.summary.total_current_value_cents;
-    const dividendsUpcoming = this.dividendService.getUpcoming(userId, referenceDate, year);
 
     const cashBalanceCents = financeSummary.available_cash.available_cash_cents;
     const investmentValueCents =
@@ -151,7 +154,7 @@ export class DashboardService {
     const consolidated = consolidateTotalPatrimony(cashBalanceCents, investmentValueCents);
 
     // Persiste/atualiza o snapshot do dia de referência
-    this.snapshotRepo.upsert(userId, {
+    await this.snapshotRepo.upsert(userId, {
       reference_date: referenceDate,
       cash_balance_cents: consolidated.cash_balance_cents,
       investment_value_cents: consolidated.investment_value_cents,
@@ -190,7 +193,8 @@ export class DashboardService {
 
         return {
           category: category as DashboardAllocationItem['category'],
-          label: category === 'cash' ? 'Caixa Disponível' : (ASSET_TYPE_LABELS[category] ?? 'Outros'),
+          label:
+            category === 'cash' ? 'Caixa Disponível' : (ASSET_TYPE_LABELS[category] ?? 'Outros'),
           value_cents: valueCents,
           percentage,
         };
@@ -255,15 +259,31 @@ export class DashboardService {
     };
   }
 
-  getEvolution(
+  async getEvolution(
     userId: string,
     period: DashboardPeriod = '6m',
     referenceDate: string = new Date().toISOString().slice(0, 10),
-  ): DashboardEvolutionResponse {
+  ): Promise<DashboardEvolutionResponse> {
     const rawStartDate = this.computeStartDate(period, referenceDate);
 
-    const vrCardIds = this.creditCardRepo.findVrCardIds(userId);
-    const allUserIncomes = this.incomeRepo.findAll(userId);
+    const [
+      vrCardIds,
+      allUserIncomes,
+      allUserExpenses,
+      allRawCashTx,
+      allInvTx,
+      allRawFixedIncome,
+      cdiRate,
+    ] = await Promise.all([
+      this.creditCardRepo.findVrCardIds(userId),
+      this.incomeRepo.findAll(userId),
+      this.expenseRepo.findAll(userId),
+      this.cashTxRepo.findByPeriod(userId, undefined, referenceDate),
+      this.invTxRepo.findAll(userId, { endDate: referenceDate }),
+      this.fixedIncomeRepo.findAll(userId),
+      this.fixedIncomeService.getCdiAnnualRate(userId),
+    ]);
+
     const vrIncomeIds = new Set(
       allUserIncomes
         .filter((inc) => Boolean(inc.credit_card_id && vrCardIds.has(inc.credit_card_id)))
@@ -272,38 +292,32 @@ export class DashboardService {
     const allIncomes = allUserIncomes.filter(
       (inc) => inc.received_date <= referenceDate && !vrIncomeIds.has(inc.id),
     );
-    const allPaidExpenses = this.expenseRepo
-      .findAll(userId)
-      .filter(
-        (exp) =>
-          exp.payment_status === 'paid' &&
-          exp.expense_date <= referenceDate &&
-          !(exp.credit_card_id && vrCardIds.has(exp.credit_card_id)),
-      );
-    const allCashTx = this.cashTxRepo
-      .findByPeriod(userId, undefined, referenceDate)
-      .filter(
-        (t) => !(t.reference_type === 'income' && t.reference_id && vrIncomeIds.has(t.reference_id)),
-      );
+    const allPaidExpenses = allUserExpenses.filter(
+      (exp) =>
+        exp.payment_status === 'paid' &&
+        exp.expense_date <= referenceDate &&
+        !(exp.credit_card_id && vrCardIds.has(exp.credit_card_id)),
+    );
+    const allCashTx = allRawCashTx.filter(
+      (t) => !(t.reference_type === 'income' && t.reference_id && vrIncomeIds.has(t.reference_id)),
+    );
     const deposits = allCashTx.filter((t) => t.transaction_type === 'investment_deposit');
     const withdrawals = allCashTx.filter((t) => t.transaction_type === 'investment_withdrawal');
-    const allInvTx = this.invTxRepo.findAll(userId, { endDate: referenceDate });
-    const allFixedIncome = this.fixedIncomeRepo
-      .findAll(userId)
-      .filter((fi) => fi.application_date <= referenceDate);
-    const cdiRate = this.fixedIncomeService.getCdiAnnualRate(userId);
+    const allFixedIncome = allRawFixedIncome.filter((fi) => fi.application_date <= referenceDate);
 
     // Busca todas as cotações até referenceDate agrupadas por ativo
     const assetIds = Array.from(new Set(allInvTx.map((t) => t.asset_id)));
     const pricesByAsset = new Map<string, Array<{ reference_date: string; price_cents: number }>>();
-    for (const assetId of assetIds) {
-      const history = this.assetPriceRepo
-        .findHistoryByAssetId(userId, assetId)
+    const priceHistories = await Promise.all(
+      assetIds.map((assetId) => this.assetPriceRepo.findHistoryByAssetId(userId, assetId)),
+    );
+    assetIds.forEach((assetId, index) => {
+      const history = (priceHistories[index] ?? [])
         .filter((p) => p.reference_date <= referenceDate)
         .map((p) => ({ reference_date: p.reference_date, price_cents: p.price_cents }))
         .sort((a, b) => a.reference_date.localeCompare(b.reference_date));
       pricesByAsset.set(assetId, history);
-    }
+    });
 
     const allEventDates = new Set<string>();
     for (const inc of allIncomes) allEventDates.add(inc.received_date);
@@ -348,16 +362,16 @@ export class DashboardService {
       for (const assetId of assetIds) {
         const assetTx: Array<Parameters<typeof calculatePositionAndAveragePrice>[0][number]> =
           allInvTx
-          .filter((t) => t.asset_id === assetId && t.transaction_date <= date)
-          .map((t) => ({
-            id: t.id,
-            transaction_type: t.transaction_type,
-            quantity: t.quantity,
-            unit_price_cents: t.unit_price_cents,
-            fees_cents: t.fees_cents,
-            transaction_date: t.transaction_date,
-            created_at: t.created_at,
-          }));
+            .filter((t) => t.asset_id === assetId && t.transaction_date <= date)
+            .map((t) => ({
+              id: t.id,
+              transaction_type: t.transaction_type,
+              quantity: t.quantity,
+              unit_price_cents: t.unit_price_cents,
+              fees_cents: t.fees_cents,
+              transaction_date: t.transaction_date,
+              created_at: t.created_at,
+            }));
 
         if (assetTx.length === 0) continue;
 
@@ -445,15 +459,20 @@ export class DashboardService {
     };
   }
 
-  getUpcomingEvents(
+  async getUpcomingEvents(
     userId: string,
     referenceDate: string = new Date().toISOString().slice(0, 10),
     days: number = 30,
-  ): DashboardEventsResponse {
+  ): Promise<DashboardEventsResponse> {
     const windowEndDate = addDaysIso(referenceDate, days);
 
-    const upcomingDividendsRaw = this.dividendService.getUpcoming(userId, referenceDate).dividends;
-    const upcomingDividends: UpcomingDividendEvent[] = upcomingDividendsRaw
+    const [upcomingDividendsResp, categories, pendingExpenses] = await Promise.all([
+      this.dividendService.getUpcoming(userId, referenceDate),
+      this.categoryRepo.findAll(userId),
+      this.expenseRepo.findByPeriod(userId, undefined, undefined, undefined, 'pending'),
+    ]);
+
+    const upcomingDividends: UpcomingDividendEvent[] = upcomingDividendsResp.dividends
       .filter((d) => d.payment_date >= referenceDate && d.payment_date <= windowEndDate)
       .map((d) => ({
         id: d.id,
@@ -467,16 +486,8 @@ export class DashboardService {
         payment_status: d.payment_status,
       }));
 
-    const categories = this.categoryRepo.findAll(userId);
     const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
 
-    const pendingExpenses = this.expenseRepo.findByPeriod(
-      userId,
-      undefined,
-      undefined,
-      undefined,
-      'pending',
-    );
     const upcomingExpenses: UpcomingExpenseEvent[] = pendingExpenses
       .filter((exp) => {
         const dueDate = exp.due_date ?? exp.expense_date;
@@ -496,8 +507,8 @@ export class DashboardService {
         };
       });
 
-    const events: DashboardUpcomingEvent[] = [...upcomingDividends, ...upcomingExpenses].sort((a, b) =>
-      a.due_date.localeCompare(b.due_date),
+    const events: DashboardUpcomingEvent[] = [...upcomingDividends, ...upcomingExpenses].sort(
+      (a, b) => a.due_date.localeCompare(b.due_date),
     );
 
     return {

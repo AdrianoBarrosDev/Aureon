@@ -1,17 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import type { Application } from 'express';
 import request from 'supertest';
 import { createApp } from '../../../app.js';
 import {
-  closeDatabase,
-  createDatabaseConnection,
-  setDatabase,
-} from '../../../database/connection.js';
-import { runMigrations } from '../../../database/migrator.js';
-import {
   createTestAdminAndLogin,
   registerAndLoginUser,
 } from '../../../__tests__/helpers/auth-test-helper.js';
+import { resetTestDatabase } from '../../../__tests__/helpers/db-test-helper.js';
 import { FinanceService } from '../services/finance.service.js';
 import type { FinancialCategory } from '../types/index.js';
 
@@ -37,14 +32,8 @@ function findCategoryId(
 }
 
 describe('Finance REST API (/api/v1/finance)', () => {
-  beforeEach(() => {
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
-  });
-
-  afterEach(() => {
-    closeDatabase();
+  beforeEach(async () => {
+    await resetTestDatabase();
   });
 
   it('rejeita acesso sem autenticação com 401', async () => {
@@ -553,7 +542,7 @@ describe('Finance REST API (/api/v1/finance)', () => {
     expect(txBefore.body.data).toHaveLength(1);
     expect(txBefore.body.data[0].description).toBe('Saldo Inicial');
 
-    const summaryBefore = service.getSummary(admin.user.id, 2026, 12, '2026-12-08');
+    const summaryBefore = await service.getSummary(admin.user.id, 2026, 12, '2026-12-08');
     expect(summaryBefore.available_cash.available_cash_cents).toBe(500000);
 
     const mayExp = futureItems.find((e: { occurrence_month: string }) => e.occurrence_month === '2099-05');
@@ -569,7 +558,7 @@ describe('Finance REST API (/api/v1/finance)', () => {
       .set('Cookie', admin.cookie);
     expect(txAfterPay.body.data).toHaveLength(2);
 
-    const summaryOnJul15 = service.getSummary(admin.user.id, 2099, 7, '2099-07-15');
+    const summaryOnJul15 = await service.getSummary(admin.user.id, 2099, 7, '2099-07-15');
     expect(summaryOnJul15.available_cash.available_cash_cents).toBe(476000);
   });
 

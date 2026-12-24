@@ -28,24 +28,24 @@ function requireUserId(req: Request): string {
 export class QuoteController {
   constructor(private readonly service: QuoteService = new QuoteService()) {}
 
-  updatePrice = (req: Request, res: Response, next: NextFunction): void => {
+  updatePrice = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const assetId = requireAssetId(req);
       const payload = upsertAssetPriceSchema.parse(req.body);
-      const saved = this.service.updateManualPrice(userId, assetId, payload);
+      const saved = await this.service.updateManualPrice(userId, assetId, payload);
       sendSuccess(res, saved, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  getPriceHistory = (req: Request, res: Response, next: NextFunction): void => {
+  getPriceHistory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const assetId = requireAssetId(req);
       const { limit } = priceHistoryQuerySchema.parse(req.query);
-      const history = this.service.getPriceHistory(userId, assetId, limit);
+      const history = await this.service.getPriceHistory(userId, assetId, limit);
       sendSuccess(res, history);
     } catch (error) {
       next(error);

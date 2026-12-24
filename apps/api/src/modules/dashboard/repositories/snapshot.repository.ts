@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { PatrimonialSnapshot as PrismaSnapshot, Prisma } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { PatrimonialSnapshot } from '../types/index.js';
 
 export interface UpsertSnapshotDTO {
@@ -12,99 +13,109 @@ export interface UpsertSnapshotDTO {
   unrealized_pnl_cents: number;
 }
 
-const SNAPSHOT_SELECT_COLUMNS =
-  'id, user_id, reference_date, cash_balance_cents, investment_value_cents, total_patrimony_cents, total_invested_cents, unrealized_pnl_cents, created_at, updated_at';
+function mapSnapshot(row: PrismaSnapshot): PatrimonialSnapshot {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    reference_date: row.reference_date,
+    cash_balance_cents: row.cash_balance_cents,
+    investment_value_cents: row.investment_value_cents,
+    total_patrimony_cents: row.total_patrimony_cents,
+    total_invested_cents: row.total_invested_cents,
+    unrealized_pnl_cents: row.unrealized_pnl_cents,
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export class SnapshotRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(userId: string): PatrimonialSnapshot[] {
-    const stmt = this.db.prepare(`
-      SELECT ${SNAPSHOT_SELECT_COLUMNS}
-      FROM patrimonial_snapshots
-      WHERE user_id = ?
-      ORDER BY reference_date ASC
-    `);
-    return stmt.all(userId) as unknown as PatrimonialSnapshot[];
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
   }
 
-  findByDate(userId: string, referenceDate: string): PatrimonialSnapshot | null {
-    const stmt = this.db.prepare(`
-      SELECT ${SNAPSHOT_SELECT_COLUMNS}
-      FROM patrimonial_snapshots
-      WHERE user_id = ? AND reference_date = ?
-    `);
-    const row = stmt.get(userId, referenceDate) as unknown as PatrimonialSnapshot | undefined;
-    return row ?? null;
+  async findAll(userId: string, tx?: DbClient): Promise<PatrimonialSnapshot[]> {
+    const rows = await this.client(tx).patrimonialSnapshot.findMany({
+      where: { user_id: userId },
+      orderBy: { reference_date: 'asc' },
+    });
+    return rows.map(mapSnapshot);
   }
 
-  findLatest(userId: string): PatrimonialSnapshot | null {
-    const stmt = this.db.prepare(`
-      SELECT ${SNAPSHOT_SELECT_COLUMNS}
-      FROM patrimonial_snapshots
-      WHERE user_id = ?
-      ORDER BY reference_date DESC
-      LIMIT 1
-    `);
-    const row = stmt.get(userId) as unknown as PatrimonialSnapshot | undefined;
-    return row ?? null;
+  async findByDate(
+    userId: string,
+    referenceDate: string,
+    tx?: DbClient,
+  ): Promise<PatrimonialSnapshot | null> {
+    const row = await this.client(tx).patrimonialSnapshot.findFirst({
+      where: { user_id: userId, reference_date: referenceDate },
+    });
+    return row ? mapSnapshot(row) : null;
   }
 
-  findByPeriod(userId: string, startDate?: string, endDate?: string): PatrimonialSnapshot[] {
-    const conditions: string[] = ['user_id = ?'];
-    const params: string[] = [userId];
+  async findLatest(userId: string, tx?: DbClient): Promise<PatrimonialSnapshot | null> {
+    const row = await this.client(tx).patrimonialSnapshot.findFirst({
+      where: { user_id: userId },
+      orderBy: { reference_date: 'desc' },
+    });
+    return row ? mapSnapshot(row) : null;
+  }
 
-    if (startDate) {
-      conditions.push('reference_date >= ?');
-      params.push(startDate);
+  async findByPeriod(
+    userId: string,
+    startDate?: string,
+    endDate?: string,
+    tx?: DbClient,
+  ): Promise<PatrimonialSnapshot[]> {
+    const where: Prisma.PatrimonialSnapshotWhereInput = { user_id: userId };
+    if (startDate || endDate) {
+      where.reference_date = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      };
     }
-    if (endDate) {
-      conditions.push('reference_date <= ?');
-      params.push(endDate);
-    }
 
-    const stmt = this.db.prepare(`
-      SELECT ${SNAPSHOT_SELECT_COLUMNS}
-      FROM patrimonial_snapshots
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY reference_date ASC
-    `);
-
-    return stmt.all(...params) as unknown as PatrimonialSnapshot[];
+    const rows = await this.client(tx).patrimonialSnapshot.findMany({
+      where,
+      orderBy: { reference_date: 'asc' },
+    });
+    return rows.map(mapSnapshot);
   }
 
-  upsert(userId: string, dto: UpsertSnapshotDTO): PatrimonialSnapshot {
-    const id = dto.id ?? randomUUID();
-    const stmt = this.db.prepare(`
-      INSERT INTO patrimonial_snapshots (
-        id, user_id, reference_date, cash_balance_cents, investment_value_cents,
-        total_patrimony_cents, total_invested_cents, unrealized_pnl_cents
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id, reference_date) DO UPDATE SET
-        cash_balance_cents = excluded.cash_balance_cents,
-        investment_value_cents = excluded.investment_value_cents,
-        total_patrimony_cents = excluded.total_patrimony_cents,
-        total_invested_cents = excluded.total_invested_cents,
-        unrealized_pnl_cents = excluded.unrealized_pnl_cents,
-        updated_at = datetime('now')
-    `);
-
-    stmt.run(
-      id,
-      userId,
-      dto.reference_date,
-      dto.cash_balance_cents,
-      dto.investment_value_cents,
-      dto.total_patrimony_cents,
-      dto.total_invested_cents,
-      dto.unrealized_pnl_cents,
-    );
-
-    const saved = this.findByDate(userId, dto.reference_date);
-    if (!saved) {
-      throw new Error(`Failed to persist patrimonial snapshot for ${dto.reference_date}`);
+  async upsert(
+    userId: string,
+    dto: UpsertSnapshotDTO,
+    tx?: DbClient,
+  ): Promise<PatrimonialSnapshot> {
+    const database = this.client(tx);
+    const existing = await this.findByDate(userId, dto.reference_date, database);
+    if (existing) {
+      const updated = await database.patrimonialSnapshot.update({
+        where: { id: existing.id },
+        data: {
+          cash_balance_cents: dto.cash_balance_cents,
+          investment_value_cents: dto.investment_value_cents,
+          total_patrimony_cents: dto.total_patrimony_cents,
+          total_invested_cents: dto.total_invested_cents,
+          unrealized_pnl_cents: dto.unrealized_pnl_cents,
+        },
+      });
+      return mapSnapshot(updated);
     }
-    return saved;
+
+    const created = await database.patrimonialSnapshot.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        reference_date: dto.reference_date,
+        cash_balance_cents: dto.cash_balance_cents,
+        investment_value_cents: dto.investment_value_cents,
+        total_patrimony_cents: dto.total_patrimony_cents,
+        total_invested_cents: dto.total_invested_cents,
+        unrealized_pnl_cents: dto.unrealized_pnl_cents,
+      },
+    });
+    return mapSnapshot(created);
   }
 }

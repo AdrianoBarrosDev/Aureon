@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import { Prisma } from '@prisma/client';
 import { Decimal } from 'decimal.js';
 import { AppError } from '../../../core/errors/app-error.js';
 import { calculatePositionAndAveragePrice } from '../../../core/financial-engine/average-price.js';
@@ -6,7 +6,7 @@ import {
   aggregatePortfolioMetrics,
   calculateUnrealizedPnl,
 } from '../../../core/financial-engine/pnl.js';
-import { getDatabase, runTransaction } from '../../../database/connection.js';
+import { prisma, runTransaction, type DbClient } from '../../../database/prisma.js';
 import { CashTransactionRepository } from '../../finance/repositories/cash-transaction.repository.js';
 import { AssetPriceRepository } from '../repositories/asset-price.repository.js';
 import {
@@ -46,7 +46,7 @@ export class InvestmentService {
   private readonly positionRepo: InvestmentPositionRepository;
   private readonly cashTxRepo: CashTransactionRepository;
 
-  constructor(private readonly db: DatabaseSync = getDatabase()) {
+  constructor(db: DbClient = prisma) {
     this.assetRepo = new AssetRepository(db);
     this.priceRepo = new AssetPriceRepository(db);
     this.txRepo = new InvestmentTransactionRepository(db);
@@ -56,26 +56,28 @@ export class InvestmentService {
 
   // --- Assets ---
 
-  listAssets(userId: string, filters?: AssetFilterOptions): Asset[] {
+  async listAssets(userId: string, filters?: AssetFilterOptions): Promise<Asset[]> {
     return this.assetRepo.findAll(userId, filters);
   }
 
-  getAssetById(
+  async getAssetById(
     userId: string,
     id: string,
-  ): {
+  ): Promise<{
     asset: Asset;
     position: InvestmentPosition | null;
     latest_price_cents: number | null;
     latest_price_date: string | null;
-  } {
-    const asset = this.assetRepo.findById(userId, id);
+  }> {
+    const asset = await this.assetRepo.findById(userId, id);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
-    const position = this.positionRepo.findByAssetId(userId, id);
-    const latestPrice = this.priceRepo.findLatestByAssetId(userId, id);
+    const [position, latestPrice] = await Promise.all([
+      this.positionRepo.findByAssetId(userId, id),
+      this.priceRepo.findLatestByAssetId(userId, id),
+    ]);
 
     return {
       asset,
@@ -85,22 +87,25 @@ export class InvestmentService {
     };
   }
 
-  createAsset(userId: string, dto: CreateAssetDTO): Asset {
-    const existing = this.assetRepo.findByTicker(userId, dto.ticker);
+  async createAsset(userId: string, dto: CreateAssetDTO): Promise<Asset> {
+    const existing = await this.assetRepo.findByTicker(userId, dto.ticker);
     if (existing) {
-      throw AppError.conflict(`Ativo com ticker "${dto.ticker.toUpperCase()}" já existe`, 'TICKER_ALREADY_EXISTS');
+      throw AppError.conflict(
+        `Ativo com ticker "${dto.ticker.toUpperCase()}" já existe`,
+        'TICKER_ALREADY_EXISTS',
+      );
     }
     return this.assetRepo.create(userId, dto);
   }
 
-  updateAsset(userId: string, id: string, dto: UpdateAssetDTO): Asset {
-    const existing = this.assetRepo.findById(userId, id);
+  async updateAsset(userId: string, id: string, dto: UpdateAssetDTO): Promise<Asset> {
+    const existing = await this.assetRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     if (dto.ticker) {
-      const byTicker = this.assetRepo.findByTicker(userId, dto.ticker);
+      const byTicker = await this.assetRepo.findByTicker(userId, dto.ticker);
       if (byTicker && byTicker.id !== id) {
         throw AppError.conflict(
           `Outro ativo já utiliza o ticker "${dto.ticker.toUpperCase()}"`,
@@ -109,24 +114,28 @@ export class InvestmentService {
       }
     }
 
-    const updated = this.assetRepo.update(userId, id, dto);
+    const updated = await this.assetRepo.update(userId, id, dto);
     if (!updated) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
     return updated;
   }
 
-  deleteAsset(userId: string, id: string): void {
-    const existing = this.assetRepo.findById(userId, id);
+  async deleteAsset(userId: string, id: string): Promise<void> {
+    const existing = await this.assetRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
     try {
-      this.assetRepo.delete(userId, id);
+      await this.assetRepo.delete(userId, id);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '';
-      if (msg.includes('FOREIGN KEY constraint failed')) {
+      const isForeignKeyError =
+        (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') ||
+        (error instanceof Error &&
+          (error.message.includes('FOREIGN KEY constraint failed') ||
+            error.message.includes('violates foreign key constraint')));
+      if (isForeignKeyError) {
         throw AppError.conflict(
           'Ativo possui operações registradas e não pode ser excluído',
           'ASSET_HAS_TRANSACTIONS',
@@ -138,18 +147,19 @@ export class InvestmentService {
 
   // --- Transactions ---
 
-  listTransactions(
+  async listTransactions(
     userId: string,
     filters?: InvestmentTransactionFilterOptions,
-  ): InvestmentTransactionWithAsset[] {
+  ): Promise<InvestmentTransactionWithAsset[]> {
     return this.txRepo.findAll(userId, filters);
   }
 
-  private recordInvestmentCashTransaction(
+  private async recordInvestmentCashTransaction(
     userId: string,
     transaction: InvestmentTransaction,
     ticker: string,
-  ): void {
+    tx: DbClient,
+  ): Promise<void> {
     const qty = new Decimal(transaction.quantity);
     const unitPrice = new Decimal(transaction.unit_price_cents);
     const fees = new Decimal(transaction.fees_cents);
@@ -160,138 +170,170 @@ export class InvestmentService {
         : qty.times(unitPrice).minus(fees).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toNumber();
 
     if (cashAmountCents > 0) {
-      this.cashTxRepo.create(userId, {
-        transaction_type:
-          transaction.transaction_type === 'buy'
-            ? 'investment_deposit'
-            : 'investment_withdrawal',
-        amount_cents: cashAmountCents,
-        transaction_date: transaction.transaction_date,
-        description:
-          transaction.transaction_type === 'buy'
-            ? `Compra ${ticker} (${transaction.quantity})`
-            : `Venda ${ticker} (${transaction.quantity})`,
-        reference_type: 'investment',
-        reference_id: transaction.id,
-      });
+      await this.cashTxRepo.create(
+        userId,
+        {
+          transaction_type:
+            transaction.transaction_type === 'buy'
+              ? 'investment_deposit'
+              : 'investment_withdrawal',
+          amount_cents: cashAmountCents,
+          transaction_date: transaction.transaction_date,
+          description:
+            transaction.transaction_type === 'buy'
+              ? `Compra ${ticker} (${transaction.quantity})`
+              : `Venda ${ticker} (${transaction.quantity})`,
+          reference_type: 'investment',
+          reference_id: transaction.id,
+        },
+        tx,
+      );
     }
   }
 
-  recordTransaction(userId: string, input: RecordTransactionInput): RecordTransactionResult {
-    const asset = this.assetRepo.findById(userId, input.asset_id);
+  async recordTransaction(
+    userId: string,
+    input: RecordTransactionInput,
+  ): Promise<RecordTransactionResult> {
+    const asset = await this.assetRepo.findById(userId, input.asset_id);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
-    return runTransaction(() => {
-      const transaction = this.txRepo.create(userId, {
-        asset_id: input.asset_id,
-        transaction_type: input.transaction_type,
-        quantity: input.quantity,
-        unit_price_cents: input.unit_price_cents,
-        fees_cents: input.fees_cents ?? 0,
-        transaction_date: input.transaction_date,
-        notes: input.notes ?? null,
-      });
+    return runTransaction(async (tx) => {
+      const transaction = await this.txRepo.create(
+        userId,
+        {
+          asset_id: input.asset_id,
+          transaction_type: input.transaction_type,
+          quantity: input.quantity,
+          unit_price_cents: input.unit_price_cents,
+          fees_cents: input.fees_cents ?? 0,
+          transaction_date: input.transaction_date,
+          notes: input.notes ?? null,
+        },
+        tx,
+      );
 
-      const allAssetTx = this.txRepo.findByAssetIdChronological(userId, input.asset_id);
+      const allAssetTx = await this.txRepo.findByAssetIdChronological(userId, input.asset_id, tx);
       const calculated = calculatePositionAndAveragePrice(allAssetTx);
 
-      const position = this.positionRepo.upsertPosition(userId, {
-        asset_id: input.asset_id,
-        quantity: calculated.quantity,
-        average_price_cents: calculated.average_price_cents,
-        total_cost_cents: calculated.total_cost_cents,
-        realized_pnl_cents: calculated.realized_pnl_cents,
-      });
+      const position = await this.positionRepo.upsertPosition(
+        userId,
+        {
+          asset_id: input.asset_id,
+          quantity: calculated.quantity,
+          average_price_cents: calculated.average_price_cents,
+          total_cost_cents: calculated.total_cost_cents,
+          realized_pnl_cents: calculated.realized_pnl_cents,
+        },
+        tx,
+      );
 
       if (input.record_cash_transaction) {
-        this.recordInvestmentCashTransaction(userId, transaction, asset.ticker);
+        await this.recordInvestmentCashTransaction(userId, transaction, asset.ticker, tx);
       }
 
       return { transaction, position };
-    }, this.db);
+    });
   }
 
-  updateTransaction(
+  async updateTransaction(
     userId: string,
     id: string,
     input: { transaction_date?: string; fees_cents?: number; notes?: string | null },
-  ): { transaction: InvestmentTransaction; position: InvestmentPosition } {
-    const existing = this.txRepo.findById(userId, id);
+  ): Promise<{ transaction: InvestmentTransaction; position: InvestmentPosition }> {
+    const existing = await this.txRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
     }
 
-    const asset = this.assetRepo.findById(userId, existing.asset_id);
+    const asset = await this.assetRepo.findById(userId, existing.asset_id);
     if (!asset) {
       throw AppError.notFound('Ativo não encontrado', 'ASSET_NOT_FOUND');
     }
 
-    return runTransaction(() => {
-      const updated = this.txRepo.update(userId, id, input);
+    return runTransaction(async (tx) => {
+      const updated = await this.txRepo.update(userId, id, input, tx);
       if (!updated) {
         throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
       }
 
-      const chronologicalTx = this.txRepo.findByAssetIdChronological(userId, existing.asset_id);
+      const chronologicalTx = await this.txRepo.findByAssetIdChronological(
+        userId,
+        existing.asset_id,
+        tx,
+      );
       const calculated = calculatePositionAndAveragePrice(chronologicalTx);
 
-      const position = this.positionRepo.upsertPosition(userId, {
-        asset_id: existing.asset_id,
-        quantity: calculated.quantity,
-        average_price_cents: calculated.average_price_cents,
-        total_cost_cents: calculated.total_cost_cents,
-        realized_pnl_cents: calculated.realized_pnl_cents,
-      });
+      const position = await this.positionRepo.upsertPosition(
+        userId,
+        {
+          asset_id: existing.asset_id,
+          quantity: calculated.quantity,
+          average_price_cents: calculated.average_price_cents,
+          total_cost_cents: calculated.total_cost_cents,
+          realized_pnl_cents: calculated.realized_pnl_cents,
+        },
+        tx,
+      );
 
-      const hadCashTx = this.db
-        .prepare(
-          `SELECT id FROM cash_transactions WHERE user_id = ? AND reference_type = 'investment' AND reference_id = ? LIMIT 1`,
-        )
-        .get(userId, id) as { id: string } | undefined;
+      const hadCashTx = await this.cashTxRepo.findByReference(userId, 'investment', id, tx);
 
       if (hadCashTx) {
-        this.cashTxRepo.deleteByReference(userId, 'investment', id);
-        this.recordInvestmentCashTransaction(userId, updated, asset.ticker);
+        await this.cashTxRepo.deleteByReference(userId, 'investment', id, tx);
+        await this.recordInvestmentCashTransaction(userId, updated, asset.ticker, tx);
       }
 
       return { transaction: updated, position };
-    }, this.db);
+    });
   }
 
-  deleteTransaction(userId: string, id: string): { deleted: boolean; position: InvestmentPosition } {
-    const existing = this.txRepo.findById(userId, id);
+  async deleteTransaction(
+    userId: string,
+    id: string,
+  ): Promise<{ deleted: boolean; position: InvestmentPosition }> {
+    const existing = await this.txRepo.findById(userId, id);
     if (!existing) {
       throw AppError.notFound('Operação de investimento não encontrada', 'TRANSACTION_NOT_FOUND');
     }
 
-    return runTransaction(() => {
-      this.txRepo.delete(userId, id);
+    return runTransaction(async (tx) => {
+      await this.txRepo.delete(userId, id, tx);
 
-      const remainingTx = this.txRepo.findByAssetIdChronological(userId, existing.asset_id);
+      const remainingTx = await this.txRepo.findByAssetIdChronological(
+        userId,
+        existing.asset_id,
+        tx,
+      );
       const calculated = calculatePositionAndAveragePrice(remainingTx);
 
-      const position = this.positionRepo.upsertPosition(userId, {
-        asset_id: existing.asset_id,
-        quantity: calculated.quantity,
-        average_price_cents: calculated.average_price_cents,
-        total_cost_cents: calculated.total_cost_cents,
-        realized_pnl_cents: calculated.realized_pnl_cents,
-      });
+      const position = await this.positionRepo.upsertPosition(
+        userId,
+        {
+          asset_id: existing.asset_id,
+          quantity: calculated.quantity,
+          average_price_cents: calculated.average_price_cents,
+          total_cost_cents: calculated.total_cost_cents,
+          realized_pnl_cents: calculated.realized_pnl_cents,
+        },
+        tx,
+      );
 
-      this.cashTxRepo.deleteByReference(userId, 'investment', id);
+      await this.cashTxRepo.deleteByReference(userId, 'investment', id, tx);
 
       return { deleted: true, position };
-    }, this.db);
+    });
   }
 
   // --- Portfolio ---
 
-  getPortfolio(userId: string): PortfolioResponse {
-    const allPositions = this.positionRepo.findAll(userId);
-    const assets = this.assetRepo.findAll(userId);
-    const latestPrices = this.priceRepo.findLatestForAllAssets(userId);
+  async getPortfolio(userId: string): Promise<PortfolioResponse> {
+    const [allPositions, assets, latestPrices] = await Promise.all([
+      this.positionRepo.findAll(userId),
+      this.assetRepo.findAll(userId),
+      this.priceRepo.findLatestForAllAssets(userId),
+    ]);
 
     const assetMap = new Map(assets.map((a) => [a.id, a]));
     const priceMap = new Map(latestPrices.map((p) => [p.asset_id, p]));

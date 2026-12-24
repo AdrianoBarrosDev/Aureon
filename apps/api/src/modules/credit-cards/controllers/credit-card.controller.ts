@@ -36,98 +36,98 @@ function requireUserId(req: Request): string {
 export class CreditCardController {
   constructor(private readonly service = new CreditCardService()) {}
 
-  listCards = (req: Request, res: Response, next: NextFunction): void => {
+  listCards = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
-      const data = this.service.listCards(userId);
+      const data = await this.service.listCards(userId);
       sendSuccess(res, data);
     } catch (error) {
       next(error);
     }
   };
 
-  listAlerts = (req: Request, res: Response, next: NextFunction): void => {
+  listAlerts = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
-      const alerts = this.service.listAlerts(userId);
+      const alerts = await this.service.listAlerts(userId);
       sendSuccess(res, alerts);
     } catch (error) {
       next(error);
     }
   };
 
-  createCard = (req: Request, res: Response, next: NextFunction): void => {
+  createCard = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const parsed = createCreditCardSchema.parse(req.body);
-      const card = this.service.createCard(userId, parsed);
+      const card = await this.service.createCard(userId, parsed);
       sendSuccess(res, card, 201);
     } catch (error) {
       next(error);
     }
   };
 
-  updateCard = (req: Request, res: Response, next: NextFunction): void => {
+  updateCard = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const parsed = updateCreditCardSchema.parse(req.body);
-      const card = this.service.updateCard(userId, id, parsed);
+      const card = await this.service.updateCard(userId, id, parsed);
       sendSuccess(res, card);
     } catch (error) {
       next(error);
     }
   };
 
-  deleteCard = (req: Request, res: Response, next: NextFunction): void => {
+  deleteCard = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
-      this.service.deleteCard(userId, id);
+      await this.service.deleteCard(userId, id);
       sendSuccess(res, { deleted: true });
     } catch (error) {
       next(error);
     }
   };
 
-  getInvoice = (req: Request, res: Response, next: NextFunction): void => {
+  getInvoice = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const month = requireParamMonth(req);
-      const details = this.service.getInvoiceDetails(userId, id, month);
+      const details = await this.service.getInvoiceDetails(userId, id, month);
       sendSuccess(res, details);
     } catch (error) {
       next(error);
     }
   };
 
-  payInvoice = (req: Request, res: Response, next: NextFunction): void => {
+  payInvoice = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const month = requireParamMonth(req);
       const parsed = payInvoiceSchema.parse(req.body ?? {});
-      const details = this.service.payInvoice(userId, id, month, parsed);
+      const details = await this.service.payInvoice(userId, id, month, parsed);
       sendSuccess(res, details);
     } catch (error) {
       next(error);
     }
   };
 
-  reopenInvoice = (req: Request, res: Response, next: NextFunction): void => {
+  reopenInvoice = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
       const month = requireParamMonth(req);
-      const details = this.service.reopenInvoice(userId, id, month);
+      const details = await this.service.reopenInvoice(userId, id, month);
       sendSuccess(res, details);
     } catch (error) {
       next(error);
     }
   };
 
-  getAnalytics = (req: Request, res: Response, next: NextFunction): void => {
+  getAnalytics = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const userId = requireUserId(req);
       const id = requireParamId(req);
@@ -149,7 +149,7 @@ export class CreditCardController {
             : now.getMonth() + 1
           : undefined;
 
-      const analytics = this.service.getAnalytics(userId, id, { mode, year, month });
+      const analytics = await this.service.getAnalytics(userId, id, { mode, year, month });
       sendSuccess(res, analytics);
     } catch (error) {
       next(error);

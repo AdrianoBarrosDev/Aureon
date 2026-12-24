@@ -1,17 +1,7 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../../app.js';
-import { env } from '../../../config/env.js';
-import {
-  closeDatabase,
-  createDatabaseConnection,
-  getDatabase,
-  setDatabase,
-} from '../../../database/connection.js';
-import { runMigrations } from '../../../database/migrator.js';
+import { prisma } from '../../../database/prisma.js';
 import {
   authRateLimiter,
   generalRateLimiter,
@@ -21,109 +11,32 @@ import {
   createTestAdminAndLogin,
   registerAndLoginUser,
 } from '../../../__tests__/helpers/auth-test-helper.js';
-import { BackupService } from '../services/backup.service.js';
-import { RestoreService } from '../services/restore.service.js';
+import { resetTestDatabase } from '../../../__tests__/helpers/db-test-helper.js';
 
-describe('Backup, Portability & Restore API (/api/v1/backup)', () => {
-  let tempDir: string;
-  let dbPath: string;
-  let backupsDir: string;
-  let originalDataDir: string;
-  let originalBackupsDir: string | undefined;
-
-  beforeEach(() => {
+describe('Backup JSON Portability API (/api/v1/backup)', () => {
+  beforeEach(async () => {
     generalRateLimiter.reset();
     authRateLimiter.reset();
     sensitiveRateLimiter.reset();
-
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aureon-backup-test-'));
-    const dataDir = path.join(tempDir, 'data');
-    backupsDir = path.join(tempDir, 'backups');
-    fs.mkdirSync(dataDir, { recursive: true });
-    fs.mkdirSync(backupsDir, { recursive: true });
-
-    dbPath = path.join(dataDir, 'aureon.db');
-    originalDataDir = env.DATA_DIR;
-    originalBackupsDir = env.BACKUPS_DIR;
-
-    env.DATA_DIR = dataDir;
-    env.BACKUPS_DIR = backupsDir;
-
-    const db = createDatabaseConnection(dbPath);
-    runMigrations(db);
-    setDatabase(db, dbPath);
+    await resetTestDatabase();
   });
 
-  afterEach(() => {
-    closeDatabase();
-    env.DATA_DIR = originalDataDir;
-    env.BACKUPS_DIR = originalBackupsDir;
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  });
-
-  it('cria backup físico (somente admin) com checkpoint WAL, manifesto SHA-256, lista e permite download', async () => {
+  it('retorna 404 para rotas removidas de backup físico .db', async () => {
     const app = createApp();
-    const adminPassword = 'AdminPassword1';
-    const admin = await createTestAdminAndLogin(app, { password: adminPassword });
-    const member = await registerAndLoginUser(app, {
-      username: 'member_bkp',
-      email: 'member_bkp@aureon.test',
-      password: 'MemberPassword1',
-    });
+    const admin = await createTestAdminAndLogin(app, { password: 'AdminPassword1' });
 
-    // Unauthenticated must receive 401
-    const unauthRes = await request(app).get('/api/v1/backup');
-    expect(unauthRes.status).toBe(401);
-
-    // Seed some data so WAL has activity
-    const catRes = await request(app)
-      .post('/api/v1/finance/categories')
-      .set('Cookie', admin.cookie)
-      .send({
-        name: 'Bônus',
-        category_type: 'income',
-      });
-    expect(catRes.status).toBe(201);
-
-    // Member is blocked on physical backup endpoints
-    const memberCreate = await request(app).post('/api/v1/backup').set('Cookie', member.cookie);
-    expect(memberCreate.status).toBe(403);
-    expect(memberCreate.body.error.code).toBe('ADMIN_REQUIRED');
-
-    const memberList = await request(app).get('/api/v1/backup').set('Cookie', member.cookie);
-    expect(memberList.status).toBe(403);
-
-    const createRes = await request(app).post('/api/v1/backup').set('Cookie', admin.cookie);
-    expect(createRes.status).toBe(201);
-    expect(createRes.body.success).toBe(true);
-
-    const created = createRes.body.data;
-    expect(created.filename).toMatch(/^backup-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d+)?\.db$/);
-    expect(created.sha256).toMatch(/^[a-f0-9]{64}$/);
-    expect(created.integrityStatus).toBe('ok');
-    expect(created.sizeBytes).toBeGreaterThan(0);
-
-    const dbFile = path.join(backupsDir, created.filename);
-    const metaFile = dbFile.replace(/\.db$/, '.meta.json');
-    expect(fs.existsSync(dbFile)).toBe(true);
-    expect(fs.existsSync(metaFile)).toBe(true);
-
-    const listRes = await request(app).get('/api/v1/backup').set('Cookie', admin.cookie);
-    expect(listRes.status).toBe(200);
-    expect(listRes.body.data.backups).toHaveLength(1);
-    expect(listRes.body.data.backups[0].filename).toBe(created.filename);
-    expect(listRes.body.data.lastBackupAt).toBe(created.createdAt);
-
-    const memberDownload = await request(app)
-      .get(`/api/v1/backup/${created.filename}/download`)
-      .set('Cookie', member.cookie);
-    expect(memberDownload.status).toBe(403);
-
-    const downloadRes = await request(app)
-      .get(`/api/v1/backup/${created.filename}/download`)
-      .set('Cookie', admin.cookie);
-    expect(downloadRes.status).toBe(200);
-    expect(downloadRes.headers['content-disposition']).toContain(created.filename);
+    expect((await request(app).get('/api/v1/backup').set('Cookie', admin.cookie)).status).toBe(404);
+    expect((await request(app).post('/api/v1/backup').set('Cookie', admin.cookie)).status).toBe(
+      404,
+    );
+    expect(
+      (await request(app).post('/api/v1/backup/restore').set('Cookie', admin.cookie).send({}))
+        .status,
+    ).toBe(404);
+    expect(
+      (await request(app).get('/api/v1/backup/test.db/download').set('Cookie', admin.cookie))
+        .status,
+    ).toBe(404);
   });
 
   it('exporta JSON v2.0 completo por usuário e importa com confirmação de senha em transação única', async () => {
@@ -336,137 +249,15 @@ describe('Backup, Portability & Restore API (/api/v1/backup)', () => {
     expect(categories.some((c) => c.fallback_key === 'expense_other' && c.is_protected)).toBe(true);
 
     // Cash transaction reference_id must be remapped to the new income id
-    const db = getDatabase();
-    const incRow = db
-      .prepare('SELECT id FROM income WHERE user_id = ?')
-      .get(member.user.id) as { id: string };
-    const cashRow = db
-      .prepare('SELECT reference_id FROM cash_transactions WHERE user_id = ?')
-      .get(member.user.id) as { reference_id: string };
+    const incRow = await prisma.income.findFirstOrThrow({
+      where: { user_id: member.user.id },
+      select: { id: true },
+    });
+    const cashRow = await prisma.cashTransaction.findFirstOrThrow({
+      where: { user_id: member.user.id },
+      select: { reference_id: true },
+    });
     expect(incRow.id).not.toBe('legacy-inc-1');
     expect(cashRow.reference_id).toBe(incRow.id);
-  });
-
-  it('executa restauração segura (somente admin) com backup preventivo, rejeita corrompidos e reabre banco sem reiniciar', async () => {
-    const app = createApp();
-    const adminPassword = 'AdminPassword1';
-    const admin = await createTestAdminAndLogin(app, { password: adminPassword });
-
-    // 1. Create initial state and take backup
-    const catRes = await request(app)
-      .post('/api/v1/finance/categories')
-      .set('Cookie', admin.cookie)
-      .send({
-        name: 'Inicial',
-        category_type: 'income',
-      });
-    const catId = catRes.body.data.id as string;
-
-    const backupRes = await request(app).post('/api/v1/backup').set('Cookie', admin.cookie);
-    expect(backupRes.status).toBe(201);
-    const backupFilename = backupRes.body.data.filename as string;
-
-    // 2. Mutate database after backup
-    await request(app)
-      .post('/api/v1/finance/incomes')
-      .set('Cookie', admin.cookie)
-      .send({
-        category_id: catId,
-        description: 'Depois do Backup',
-        amount_cents: 250000,
-        received_date: '2026-05-10',
-      });
-
-    const beforeRestore = await request(app)
-      .get('/api/v1/finance/incomes')
-      .set('Cookie', admin.cookie);
-    expect(beforeRestore.body.data).toHaveLength(1);
-
-    // 3. Reject missing confirmation
-    const noConfirmRes = await request(app)
-      .post('/api/v1/backup/restore')
-      .set('Cookie', admin.cookie)
-      .send({ filename: backupFilename, confirm: false, currentPassword: adminPassword });
-    expect(noConfirmRes.status).toBe(400);
-
-    // 4. Reject path traversal
-    const traversalRes = await request(app)
-      .post('/api/v1/backup/restore')
-      .set('Cookie', admin.cookie)
-      .send({ filename: '../aureon.db', confirm: true, currentPassword: adminPassword });
-    expect(traversalRes.status).toBe(400);
-
-    // 5. Reject corrupted backup file
-    const corruptName = 'corrupted-backup.db';
-    fs.writeFileSync(path.join(backupsDir, corruptName), 'not-a-sqlite-database', 'utf-8');
-    const corruptRes = await request(app)
-      .post('/api/v1/backup/restore')
-      .set('Cookie', admin.cookie)
-      .send({ filename: corruptName, confirm: true, currentPassword: adminPassword });
-    expect(corruptRes.status).toBe(400);
-    expect(corruptRes.body.error.code).toBe('CORRUPTED_BACKUP_FILE');
-
-    // 6. Execute valid restore
-    const restoreRes = await request(app)
-      .post('/api/v1/backup/restore')
-      .set('Cookie', admin.cookie)
-      .send({ filename: backupFilename, confirm: true, currentPassword: adminPassword });
-    expect(restoreRes.status).toBe(200);
-    expect(restoreRes.body.data.restoredFrom).toBe(backupFilename);
-    expect(restoreRes.body.data.safetyBackup).toMatch(/^pre-restore-safety-backup-.*\.db$/);
-    expect(restoreRes.body.data.integrity).toBe('ok');
-
-    // Verify safety backup exists on disk
-    expect(fs.existsSync(path.join(backupsDir, restoreRes.body.data.safetyBackup))).toBe(true);
-
-    // Verify active connection was reopened and reflects pre-mutation state
-    const afterRestore = await request(app)
-      .get('/api/v1/finance/incomes')
-      .set('Cookie', admin.cookie);
-    expect(afterRestore.status).toBe(200);
-    expect(afterRestore.body.data).toHaveLength(0);
-  });
-
-  it('realiza rollback para o backup preventivo caso a verificação pós-restauração falhe', async () => {
-    const app = createApp();
-    const admin = await createTestAdminAndLogin(app, { password: 'AdminPassword1' });
-
-    const backupRes = await request(app).post('/api/v1/backup').set('Cookie', admin.cookie);
-    const backupFilename = backupRes.body.data.filename as string;
-
-    // Add an income after backup so we can verify rollback preserves current state
-    const catRes = await request(app)
-      .post('/api/v1/finance/categories')
-      .set('Cookie', admin.cookie)
-      .send({
-        name: 'Pós-Backup',
-        category_type: 'income',
-      });
-    await request(app)
-      .post('/api/v1/finance/incomes')
-      .set('Cookie', admin.cookie)
-      .send({
-        category_id: catRes.body.data.id,
-        description: 'Registro Preservado no Rollback',
-        amount_cents: 99900,
-        received_date: '2026-05-12',
-      });
-
-    const restoreService = new RestoreService(new BackupService(backupsDir), () => ({
-      ok: false,
-      details: ['simulated post-restore corruption'],
-    }));
-
-    expect(() => restoreService.restoreFromBackup(backupFilename, true)).toThrowError(
-      'Falha ao restaurar banco de dados. O backup preventivo foi restaurado.',
-    );
-
-    // Database must be reopened with the safety backup intact
-    const incomesRes = await request(app)
-      .get('/api/v1/finance/incomes')
-      .set('Cookie', admin.cookie);
-    expect(incomesRes.status).toBe(200);
-    expect(incomesRes.body.data).toHaveLength(1);
-    expect(incomesRes.body.data[0].description).toBe('Registro Preservado no Rollback');
   });
 });

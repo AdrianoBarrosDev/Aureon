@@ -1,26 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../../app.js';
-import {
-  closeDatabase,
-  createDatabaseConnection,
-  setDatabase,
-} from '../../../database/connection.js';
-import { runMigrations } from '../../../database/migrator.js';
 import {
   createTestAdminAndLogin,
   registerAndLoginUser,
 } from '../../../__tests__/helpers/auth-test-helper.js';
+import { resetTestDatabase } from '../../../__tests__/helpers/db-test-helper.js';
 
 describe('Investments REST API (/api/v1/investments)', () => {
-  beforeEach(() => {
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
-  });
-
-  afterEach(() => {
-    closeDatabase();
+  beforeEach(async () => {
+    await resetTestDatabase();
   });
 
   it('rejeita acesso sem autenticação com 401', async () => {

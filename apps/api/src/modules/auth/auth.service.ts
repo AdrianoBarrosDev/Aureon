@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../core/errors/app-error.js';
-import { getDatabase, runTransaction } from '../../database/connection.js';
+import { prisma, runTransaction } from '../../database/prisma.js';
 import { SettingsRepository } from '../settings/repositories/settings.repository.js';
 import { AuthRepository } from './auth.repository.js';
 import type {
@@ -43,21 +43,21 @@ export class AuthService {
     private readonly settingsRepo = new SettingsRepository(),
   ) {}
 
-  getRegistrationMode(): RegistrationMode {
-    const value = this.settingsRepo.getSystem('registration_mode');
+  async getRegistrationMode(): Promise<RegistrationMode> {
+    const value = await this.settingsRepo.getSystem('registration_mode');
     return value === 'admin_only' ? 'admin_only' : 'open';
   }
 
-  getStatus(authenticatedUser?: AuthenticatedUser | null): AuthStatusResult {
+  async getStatus(authenticatedUser?: AuthenticatedUser | null): Promise<AuthStatusResult> {
     return {
       authenticated: Boolean(authenticatedUser),
       user: authenticatedUser ?? null,
-      registrationMode: this.getRegistrationMode(),
+      registrationMode: await this.getRegistrationMode(),
     };
   }
 
-  login(input: LoginInput): AuthSessionResult {
-    const user = this.authRepo.findByIdentifier(input.identifier);
+  async login(input: LoginInput): Promise<AuthSessionResult> {
+    const user = await this.authRepo.findByIdentifier(input.identifier);
     if (!user || !verifyPassword(input.password, user.password_hash)) {
       throw AppError.unauthorized('Usuário ou senha inválidos.', 'INVALID_CREDENTIALS');
     }
@@ -66,10 +66,10 @@ export class AuthService {
       throw AppError.forbidden('Esta conta de usuário está desativada.', 'ACCOUNT_DISABLED');
     }
 
-    this.authRepo.updateLastLogin(user.id);
-    const refreshed = this.authRepo.findById(user.id) ?? user;
+    await this.authRepo.updateLastLogin(user.id);
+    const refreshed = (await this.authRepo.findById(user.id)) ?? user;
 
-    const secret = getOrCreateJwtSecret(getDatabase());
+    const secret = await getOrCreateJwtSecret(prisma);
     const token = signJwt(
       { sub: refreshed.id, tv: refreshed.token_version, role: refreshed.role },
       secret,
@@ -81,32 +81,31 @@ export class AuthService {
     };
   }
 
-  register(input: RegisterInput): AuthSessionResult {
-    if (this.getRegistrationMode() !== 'open') {
+  async register(input: RegisterInput): Promise<AuthSessionResult> {
+    if ((await this.getRegistrationMode()) !== 'open') {
       throw AppError.forbidden(
         'O auto-cadastro está desabilitado pelo administrador.',
         'REGISTRATION_DISABLED',
       );
     }
 
-    if (this.authRepo.findByUsername(input.username)) {
+    if (await this.authRepo.findByUsername(input.username)) {
       throw AppError.conflict('Este nome de usuário já está em uso.', 'USERNAME_TAKEN');
     }
 
     const normalizedEmail = input.email ?? null;
-    if (normalizedEmail && this.authRepo.findByEmail(normalizedEmail)) {
+    if (normalizedEmail && (await this.authRepo.findByEmail(normalizedEmail))) {
       throw AppError.conflict('Este e-mail já está em uso.', 'EMAIL_TAKEN');
     }
 
     const passwordHash = hashPassword(input.password);
-    const db = getDatabase();
 
-    const createdUser = runTransaction((txDb) => {
-      const existingCount = this.authRepo.countAll(txDb);
+    const createdUser = await runTransaction(async (tx) => {
+      const existingCount = await this.authRepo.countAll(tx);
       const role: UserRole = existingCount === 0 ? 'admin' : 'member';
       const userId = randomUUID();
 
-      const created = this.authRepo.create(
+      const created = await this.authRepo.create(
         {
           id: userId,
           name: input.name,
@@ -116,14 +115,14 @@ export class AuthService {
           role,
           isActive: 1,
         },
-        txDb,
+        tx,
       );
 
-      seedDefaultsForNewUser(txDb, userId);
+      await seedDefaultsForNewUser(tx, userId);
       return created;
-    }, db);
+    });
 
-    const secret = getOrCreateJwtSecret(db);
+    const secret = await getOrCreateJwtSecret(prisma);
     const token = signJwt(
       { sub: createdUser.id, tv: createdUser.token_version, role: createdUser.role },
       secret,
@@ -135,28 +134,28 @@ export class AuthService {
     };
   }
 
-  getMe(userId: string): UserPublic {
-    const user = this.authRepo.findById(userId);
+  async getMe(userId: string): Promise<UserPublic> {
+    const user = await this.authRepo.findById(userId);
     if (!user || user.is_active !== 1) {
       throw AppError.unauthorized('Sessão inválida ou usuário desativado.', 'INVALID_SESSION');
     }
     return toPublicUser(user);
   }
 
-  updateMe(userId: string, input: UpdateMeInput): UserPublic {
-    const current = this.authRepo.findById(userId);
+  async updateMe(userId: string, input: UpdateMeInput): Promise<UserPublic> {
+    const current = await this.authRepo.findById(userId);
     if (!current || current.is_active !== 1) {
       throw AppError.unauthorized('Sessão inválida ou usuário desativado.', 'INVALID_SESSION');
     }
 
     if (input.email !== undefined && input.email !== null) {
-      const owner = this.authRepo.findByEmail(input.email);
+      const owner = await this.authRepo.findByEmail(input.email);
       if (owner && owner.id !== userId) {
         throw AppError.conflict('Este e-mail já está em uso por outra conta.', 'EMAIL_TAKEN');
       }
     }
 
-    const updated = this.authRepo.updateProfile(userId, {
+    const updated = await this.authRepo.updateProfile(userId, {
       name: input.name,
       email: input.email,
     });
@@ -168,8 +167,8 @@ export class AuthService {
     return toPublicUser(updated);
   }
 
-  changePassword(userId: string, input: ChangePasswordInput): AuthSessionResult {
-    const current = this.authRepo.findById(userId);
+  async changePassword(userId: string, input: ChangePasswordInput): Promise<AuthSessionResult> {
+    const current = await this.authRepo.findById(userId);
     if (!current || current.is_active !== 1) {
       throw AppError.unauthorized('Sessão inválida ou usuário desativado.', 'INVALID_SESSION');
     }
@@ -179,12 +178,12 @@ export class AuthService {
     }
 
     const newHash = hashPassword(input.newPassword);
-    const updated = this.authRepo.updatePasswordAndIncrementTokenVersion(userId, newHash);
+    const updated = await this.authRepo.updatePasswordAndIncrementTokenVersion(userId, newHash);
     if (!updated) {
       throw AppError.notFound('Usuário não encontrado.', 'USER_NOT_FOUND');
     }
 
-    const secret = getOrCreateJwtSecret(getDatabase());
+    const secret = await getOrCreateJwtSecret(prisma);
     const token = signJwt(
       { sub: updated.id, tv: updated.token_version, role: updated.role },
       secret,
@@ -196,24 +195,25 @@ export class AuthService {
     };
   }
 
-  listUsers(): UserPublic[] {
-    return this.authRepo.findAll().map(toPublicUser);
+  async listUsers(): Promise<UserPublic[]> {
+    const users = await this.authRepo.findAll();
+    return users.map(toPublicUser);
   }
 
-  adminCreateUser(input: AdminCreateUserInput): UserPublic {
-    if (this.authRepo.findByUsername(input.username)) {
+  async adminCreateUser(input: AdminCreateUserInput): Promise<UserPublic> {
+    if (await this.authRepo.findByUsername(input.username)) {
       throw AppError.conflict('Este nome de usuário já está em uso.', 'USERNAME_TAKEN');
     }
 
     const normalizedEmail = input.email ?? null;
-    if (normalizedEmail && this.authRepo.findByEmail(normalizedEmail)) {
+    if (normalizedEmail && (await this.authRepo.findByEmail(normalizedEmail))) {
       throw AppError.conflict('Este e-mail já está em uso.', 'EMAIL_TAKEN');
     }
 
     const passwordHash = hashPassword(input.password);
-    const createdUser = runTransaction((txDb) => {
+    const createdUser = await runTransaction(async (tx) => {
       const userId = randomUUID();
-      const created = this.authRepo.create(
+      const created = await this.authRepo.create(
         {
           id: userId,
           name: input.name,
@@ -223,24 +223,28 @@ export class AuthService {
           role: input.role,
           isActive: 1,
         },
-        txDb,
+        tx,
       );
 
-      seedDefaultsForNewUser(txDb, userId);
+      await seedDefaultsForNewUser(tx, userId);
       return created;
     });
 
     return toPublicUser(createdUser);
   }
 
-  adminUpdateUser(adminUserId: string, targetUserId: string, input: AdminUpdateUserInput): UserPublic {
-    const target = this.authRepo.findById(targetUserId);
+  async adminUpdateUser(
+    adminUserId: string,
+    targetUserId: string,
+    input: AdminUpdateUserInput,
+  ): Promise<UserPublic> {
+    const target = await this.authRepo.findById(targetUserId);
     if (!target) {
       throw AppError.notFound('Usuário não encontrado.', 'USER_NOT_FOUND');
     }
 
     if (input.email !== undefined && input.email !== null) {
-      const owner = this.authRepo.findByEmail(input.email);
+      const owner = await this.authRepo.findByEmail(input.email);
       if (owner && owner.id !== targetUserId) {
         throw AppError.conflict('Este e-mail já está em uso por outra conta.', 'EMAIL_TAKEN');
       }
@@ -258,7 +262,7 @@ export class AuthService {
       target.is_active === 1 &&
       (input.role === 'member' || input.is_active === false);
 
-    if (isDemotingOrDisablingActiveAdmin && this.authRepo.countActiveAdmins() <= 1) {
+    if (isDemotingOrDisablingActiveAdmin && (await this.authRepo.countActiveAdmins()) <= 1) {
       throw AppError.badRequest(
         'Não é possível rebaixar ou desativar o último administrador ativo.',
         'LAST_ADMIN_REQUIRED',
@@ -270,7 +274,7 @@ export class AuthService {
       (input.role !== undefined && input.role !== target.role) ||
       input.newPassword !== undefined;
 
-    const updated = this.authRepo.adminUpdateUser(targetUserId, {
+    const updated = await this.authRepo.adminUpdateUser(targetUserId, {
       name: input.name,
       email: input.email,
       role: input.role,
@@ -286,8 +290,12 @@ export class AuthService {
     return toPublicUser(updated);
   }
 
-  adminDeleteUser(adminUserId: string, targetUserId: string, currentPassword: string): void {
-    const admin = this.authRepo.findById(adminUserId);
+  async adminDeleteUser(
+    adminUserId: string,
+    targetUserId: string,
+    currentPassword: string,
+  ): Promise<void> {
+    const admin = await this.authRepo.findById(adminUserId);
     if (!admin || admin.is_active !== 1 || !verifyPassword(currentPassword, admin.password_hash)) {
       throw AppError.unauthorized('Senha atual inválida.', 'INVALID_PASSWORD');
     }
@@ -296,20 +304,24 @@ export class AuthService {
       throw AppError.badRequest('Você não pode excluir sua própria conta.', 'CANNOT_DELETE_SELF');
     }
 
-    const target = this.authRepo.findById(targetUserId);
+    const target = await this.authRepo.findById(targetUserId);
     if (!target) {
       throw AppError.notFound('Usuário não encontrado.', 'USER_NOT_FOUND');
     }
 
-    if (target.role === 'admin' && target.is_active === 1 && this.authRepo.countActiveAdmins() <= 1) {
+    if (
+      target.role === 'admin' &&
+      target.is_active === 1 &&
+      (await this.authRepo.countActiveAdmins()) <= 1
+    ) {
       throw AppError.badRequest(
         'Não é possível excluir o último administrador ativo.',
         'LAST_ADMIN_REQUIRED',
       );
     }
 
-    runTransaction((txDb) => {
-      this.authRepo.deleteById(targetUserId, txDb);
+    await runTransaction(async (tx) => {
+      await this.authRepo.deleteById(targetUserId, tx);
     });
   }
 }

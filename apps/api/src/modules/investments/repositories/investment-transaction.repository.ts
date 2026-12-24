@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
+import type { InvestmentTransaction as PrismaInvTx, Prisma } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type {
+  AssetType,
   InvestmentTransaction,
   InvestmentTransactionType,
   InvestmentTransactionWithAsset,
@@ -30,140 +32,141 @@ export interface InvestmentTransactionFilterOptions {
   endDate?: string;
 }
 
-const INV_TX_SELECT_COLUMNS =
-  'id, user_id, asset_id, transaction_type, quantity, unit_price_cents, fees_cents, transaction_date, notes, created_at, updated_at';
+function mapTransaction(row: PrismaInvTx): InvestmentTransaction {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    asset_id: row.asset_id,
+    transaction_type: row.transaction_type as InvestmentTransactionType,
+    quantity: row.quantity,
+    unit_price_cents: row.unit_price_cents,
+    fees_cents: row.fees_cents,
+    transaction_date: row.transaction_date,
+    notes: row.notes,
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export class InvestmentTransactionRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
+  }
+
+  async findAll(
     userId: string,
     filters: InvestmentTransactionFilterOptions = {},
-  ): InvestmentTransactionWithAsset[] {
-    const conditions: string[] = ['t.user_id = ?'];
-    const params: string[] = [userId];
+    tx?: DbClient,
+  ): Promise<InvestmentTransactionWithAsset[]> {
+    const where: Prisma.InvestmentTransactionWhereInput = {
+      user_id: userId,
+      asset: { user_id: userId },
+    };
 
     if (filters.assetId) {
-      conditions.push('t.asset_id = ?');
-      params.push(filters.assetId);
+      where.asset_id = filters.assetId;
     }
     if (filters.transactionType) {
-      conditions.push('t.transaction_type = ?');
-      params.push(filters.transactionType);
+      where.transaction_type = filters.transactionType;
     }
-    if (filters.startDate) {
-      conditions.push('t.transaction_date >= ?');
-      params.push(filters.startDate);
-    }
-    if (filters.endDate) {
-      conditions.push('t.transaction_date <= ?');
-      params.push(filters.endDate);
+    if (filters.startDate || filters.endDate) {
+      where.transaction_date = {
+        ...(filters.startDate ? { gte: filters.startDate } : {}),
+        ...(filters.endDate ? { lte: filters.endDate } : {}),
+      };
     }
 
-    const stmt = this.db.prepare(`
-      SELECT
-        t.id,
-        t.user_id,
-        t.asset_id,
-        t.transaction_type,
-        t.quantity,
-        t.unit_price_cents,
-        t.fees_cents,
-        t.transaction_date,
-        t.notes,
-        t.created_at,
-        t.updated_at,
-        a.ticker,
-        a.name AS asset_name,
-        a.asset_type
-      FROM investment_transactions t
-      INNER JOIN assets a ON a.id = t.asset_id AND a.user_id = t.user_id
-      WHERE ${conditions.join(' AND ')}
-      ORDER BY t.transaction_date DESC, t.created_at DESC
-    `);
+    const rows = await this.client(tx).investmentTransaction.findMany({
+      where,
+      include: {
+        asset: {
+          select: { ticker: true, name: true, asset_type: true },
+        },
+      },
+      orderBy: [{ transaction_date: 'desc' }, { created_at: 'desc' }],
+    });
 
-    return stmt.all(...params) as unknown as InvestmentTransactionWithAsset[];
+    return rows.map((row) => ({
+      ...mapTransaction(row),
+      ticker: row.asset.ticker,
+      asset_name: row.asset.name,
+      asset_type: row.asset.asset_type as AssetType,
+    }));
   }
 
-  findById(userId: string, id: string): InvestmentTransaction | null {
-    const stmt = this.db.prepare(`
-      SELECT ${INV_TX_SELECT_COLUMNS}
-      FROM investment_transactions
-      WHERE id = ? AND user_id = ?
-    `);
-    const result = stmt.get(id, userId) as unknown as InvestmentTransaction | undefined;
-    return result ?? null;
+  async findById(
+    userId: string,
+    id: string,
+    tx?: DbClient,
+  ): Promise<InvestmentTransaction | null> {
+    const row = await this.client(tx).investmentTransaction.findFirst({
+      where: { id, user_id: userId },
+    });
+    return row ? mapTransaction(row) : null;
   }
 
-  findByAssetIdChronological(userId: string, assetId: string): InvestmentTransaction[] {
-    const stmt = this.db.prepare(`
-      SELECT ${INV_TX_SELECT_COLUMNS}
-      FROM investment_transactions
-      WHERE user_id = ? AND asset_id = ?
-      ORDER BY transaction_date ASC, created_at ASC
-    `);
-    return stmt.all(userId, assetId) as unknown as InvestmentTransaction[];
+  async findByAssetIdChronological(
+    userId: string,
+    assetId: string,
+    tx?: DbClient,
+  ): Promise<InvestmentTransaction[]> {
+    const rows = await this.client(tx).investmentTransaction.findMany({
+      where: { user_id: userId, asset_id: assetId },
+      orderBy: [{ transaction_date: 'asc' }, { created_at: 'asc' }],
+    });
+    return rows.map(mapTransaction);
   }
 
-  create(userId: string, dto: CreateInvestmentTransactionDTO): InvestmentTransaction {
-    const id = dto.id ?? randomUUID();
-    const feesCents = dto.fees_cents ?? 0;
-
-    const stmt = this.db.prepare(`
-      INSERT INTO investment_transactions (
-        id, user_id, asset_id, transaction_type, quantity, unit_price_cents, fees_cents, transaction_date, notes
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      id,
-      userId,
-      dto.asset_id,
-      dto.transaction_type,
-      dto.quantity,
-      dto.unit_price_cents,
-      feesCents,
-      dto.transaction_date,
-      dto.notes ?? null,
-    );
-
-    const created = this.findById(userId, id);
-    if (!created) {
-      throw new Error(`Falha ao recuperar operação recém-criada com id ${id}`);
-    }
-    return created;
+  async create(
+    userId: string,
+    dto: CreateInvestmentTransactionDTO,
+    tx?: DbClient,
+  ): Promise<InvestmentTransaction> {
+    const created = await this.client(tx).investmentTransaction.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        asset_id: dto.asset_id,
+        transaction_type: dto.transaction_type,
+        quantity: dto.quantity,
+        unit_price_cents: dto.unit_price_cents,
+        fees_cents: dto.fees_cents ?? 0,
+        transaction_date: dto.transaction_date,
+        notes: dto.notes ?? null,
+      },
+    });
+    return mapTransaction(created);
   }
 
-  update(
+  async update(
     userId: string,
     id: string,
     dto: UpdateInvestmentTransactionDTO,
-  ): InvestmentTransaction | null {
-    const existing = this.findById(userId, id);
+    tx?: DbClient,
+  ): Promise<InvestmentTransaction | null> {
+    const database = this.client(tx);
+    const existing = await this.findById(userId, id, database);
     if (!existing) {
       return null;
     }
 
-    const transaction_date = dto.transaction_date ?? existing.transaction_date;
-    const fees_cents = dto.fees_cents ?? existing.fees_cents;
-    const notes = dto.notes !== undefined ? dto.notes : existing.notes;
-
-    const stmt = this.db.prepare(`
-      UPDATE investment_transactions
-      SET transaction_date = ?, fees_cents = ?, notes = ?, updated_at = datetime('now')
-      WHERE id = ? AND user_id = ?
-    `);
-    stmt.run(transaction_date, fees_cents, notes, id, userId);
-
-    return this.findById(userId, id);
+    const updated = await database.investmentTransaction.update({
+      where: { id },
+      data: {
+        transaction_date: dto.transaction_date ?? existing.transaction_date,
+        fees_cents: dto.fees_cents ?? existing.fees_cents,
+        notes: dto.notes !== undefined ? dto.notes : existing.notes,
+      },
+    });
+    return mapTransaction(updated);
   }
 
-  delete(userId: string, id: string): boolean {
-    const stmt = this.db.prepare(`
-      DELETE FROM investment_transactions
-      WHERE id = ? AND user_id = ?
-    `);
-    const info = stmt.run(id, userId) as { changes?: number };
-    return (info.changes ?? 0) > 0;
+  async delete(userId: string, id: string, tx?: DbClient): Promise<boolean> {
+    const result = await this.client(tx).investmentTransaction.deleteMany({
+      where: { id, user_id: userId },
+    });
+    return result.count > 0;
   }
 }

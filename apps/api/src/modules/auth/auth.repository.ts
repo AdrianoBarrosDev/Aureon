@@ -1,5 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { getDatabase } from '../../database/connection.js';
+import type { User as PrismaUser } from '@prisma/client';
+import { prisma, toIsoString, toNullableIsoString, type DbClient } from '../../database/prisma.js';
 import type { UserRole, UserRow } from './types/index.js';
 
 export interface CreateUserDTO {
@@ -21,185 +21,176 @@ export interface AdminUpdateUserDTO {
   incrementTokenVersion?: boolean;
 }
 
-const USER_COLUMNS = `
-  id, name, username, email, password_hash, role, is_active, token_version,
-  last_login_at, created_at, updated_at
-`;
+function mapUser(row: PrismaUser): UserRow {
+  return {
+    id: row.id,
+    name: row.name,
+    username: row.username,
+    email: row.email,
+    password_hash: row.password_hash,
+    role: row.role as UserRole,
+    is_active: row.is_active,
+    token_version: row.token_version,
+    last_login_at: toNullableIsoString(row.last_login_at),
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+  };
+}
 
 export class AuthRepository {
-  private getDb(db?: DatabaseSync): DatabaseSync {
-    return db ?? getDatabase();
+  private getDb(db?: DbClient): DbClient {
+    return db ?? prisma;
   }
 
-  countAll(db?: DatabaseSync): number {
-    const database = this.getDb(db);
-    const row = database.prepare('SELECT COUNT(*) AS total FROM users').get() as { total: number };
-    return Number(row.total ?? 0);
+  async countAll(db?: DbClient): Promise<number> {
+    return this.getDb(db).user.count();
   }
 
-  countActiveAdmins(db?: DatabaseSync): number {
-    const database = this.getDb(db);
-    const row = database
-      .prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND is_active = 1")
-      .get() as { total: number };
-    return Number(row.total ?? 0);
+  async countActiveAdmins(db?: DbClient): Promise<number> {
+    return this.getDb(db).user.count({
+      where: { role: 'admin', is_active: 1 },
+    });
   }
 
-  findAll(db?: DatabaseSync): UserRow[] {
-    const database = this.getDb(db);
-    return database
-      .prepare(`SELECT ${USER_COLUMNS} FROM users ORDER BY created_at ASC, username ASC`)
-      .all() as unknown as UserRow[];
+  async findAll(db?: DbClient): Promise<UserRow[]> {
+    const rows = await this.getDb(db).user.findMany({
+      orderBy: [{ created_at: 'asc' }, { username: 'asc' }],
+    });
+    return rows.map(mapUser);
   }
 
-  findById(id: string, db?: DatabaseSync): UserRow | null {
-    const database = this.getDb(db);
-    const row = database
-      .prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`)
-      .get(id) as unknown as UserRow | undefined;
-    return row ?? null;
+  async findById(id: string, db?: DbClient): Promise<UserRow | null> {
+    const row = await this.getDb(db).user.findUnique({ where: { id } });
+    return row ? mapUser(row) : null;
   }
 
-  findByUsername(username: string, db?: DatabaseSync): UserRow | null {
-    const database = this.getDb(db);
-    const row = database
-      .prepare(`SELECT ${USER_COLUMNS} FROM users WHERE username = ?`)
-      .get(username.trim()) as unknown as UserRow | undefined;
-    return row ?? null;
+  async findByUsername(username: string, db?: DbClient): Promise<UserRow | null> {
+    const row = await this.getDb(db).user.findFirst({
+      where: {
+        username: { equals: username.trim(), mode: 'insensitive' },
+      },
+    });
+    return row ? mapUser(row) : null;
   }
 
-  findByEmail(email: string, db?: DatabaseSync): UserRow | null {
-    const database = this.getDb(db);
-    const row = database
-      .prepare(`SELECT ${USER_COLUMNS} FROM users WHERE email = ?`)
-      .get(email.trim()) as unknown as UserRow | undefined;
-    return row ?? null;
+  async findByEmail(email: string, db?: DbClient): Promise<UserRow | null> {
+    const row = await this.getDb(db).user.findFirst({
+      where: {
+        email: { equals: email.trim(), mode: 'insensitive' },
+      },
+    });
+    return row ? mapUser(row) : null;
   }
 
-  findByIdentifier(identifier: string, db?: DatabaseSync): UserRow | null {
-    const database = this.getDb(db);
+  async findByIdentifier(identifier: string, db?: DbClient): Promise<UserRow | null> {
     const trimmed = identifier.trim();
-    const row = database
-      .prepare(`SELECT ${USER_COLUMNS} FROM users WHERE username = ? OR email = ?`)
-      .get(trimmed, trimmed) as unknown as UserRow | undefined;
-    return row ?? null;
+    const row = await this.getDb(db).user.findFirst({
+      where: {
+        OR: [
+          { username: { equals: trimmed, mode: 'insensitive' } },
+          { email: { equals: trimmed, mode: 'insensitive' } },
+        ],
+      },
+    });
+    return row ? mapUser(row) : null;
   }
 
-  create(dto: CreateUserDTO, db?: DatabaseSync): UserRow {
-    const database = this.getDb(db);
-    database
-      .prepare(
-        `INSERT INTO users (id, name, username, email, password_hash, role, is_active, token_version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
-      )
-      .run(
-        dto.id,
-        dto.name,
-        dto.username,
-        dto.email,
-        dto.passwordHash,
-        dto.role,
-        dto.isActive ?? 1,
-      );
-
-    const created = this.findById(dto.id, database);
-    if (!created) {
-      throw new Error(`Falha ao recuperar usuário recém-criado com id ${dto.id}`);
-    }
-    return created;
+  async create(dto: CreateUserDTO, db?: DbClient): Promise<UserRow> {
+    const created = await this.getDb(db).user.create({
+      data: {
+        id: dto.id,
+        name: dto.name,
+        username: dto.username,
+        email: dto.email,
+        password_hash: dto.passwordHash,
+        role: dto.role,
+        is_active: dto.isActive ?? 1,
+        token_version: 1,
+      },
+    });
+    return mapUser(created);
   }
 
-  updateLastLogin(id: string, db?: DatabaseSync): void {
-    const database = this.getDb(db);
-    database
-      .prepare(
-        `UPDATE users
-         SET last_login_at = datetime('now'), updated_at = datetime('now')
-         WHERE id = ?`,
-      )
-      .run(id);
+  async updateLastLogin(id: string, db?: DbClient): Promise<void> {
+    await this.getDb(db).user.update({
+      where: { id },
+      data: { last_login_at: new Date() },
+    });
   }
 
-  updateProfile(
+  async updateProfile(
     id: string,
     data: { name?: string; email?: string | null },
-    db?: DatabaseSync,
-  ): UserRow | null {
+    db?: DbClient,
+  ): Promise<UserRow | null> {
     const database = this.getDb(db);
-    const existing = this.findById(id, database);
+    const existing = await this.findById(id, database);
     if (!existing) {
       return null;
     }
 
-    const name = data.name ?? existing.name;
-    const email = data.email !== undefined ? data.email : existing.email;
-
-    database
-      .prepare(
-        `UPDATE users
-         SET name = ?, email = ?, updated_at = datetime('now')
-         WHERE id = ?`,
-      )
-      .run(name, email, id);
-
-    return this.findById(id, database);
+    const updated = await database.user.update({
+      where: { id },
+      data: {
+        name: data.name ?? existing.name,
+        email: data.email !== undefined ? data.email : existing.email,
+      },
+    });
+    return mapUser(updated);
   }
 
-  updatePasswordAndIncrementTokenVersion(
+  async updatePasswordAndIncrementTokenVersion(
     id: string,
     passwordHash: string,
-    db?: DatabaseSync,
-  ): UserRow | null {
+    db?: DbClient,
+  ): Promise<UserRow | null> {
     const database = this.getDb(db);
-    database
-      .prepare(
-        `UPDATE users
-         SET password_hash = ?,
-             token_version = token_version + 1,
-             updated_at = datetime('now')
-         WHERE id = ?`,
-      )
-      .run(passwordHash, id);
-
-    return this.findById(id, database);
-  }
-
-  adminUpdateUser(id: string, data: AdminUpdateUserDTO, db?: DatabaseSync): UserRow | null {
-    const database = this.getDb(db);
-    const existing = this.findById(id, database);
+    const existing = await this.findById(id, database);
     if (!existing) {
       return null;
     }
 
-    const name = data.name ?? existing.name;
-    const email = data.email !== undefined ? data.email : existing.email;
-    const role = data.role ?? existing.role;
-    const isActive = data.isActive !== undefined ? data.isActive : existing.is_active;
-    const passwordHash = data.passwordHash ?? existing.password_hash;
-    const tokenVersion = data.incrementTokenVersion
-      ? existing.token_version + 1
-      : existing.token_version;
-
-    database
-      .prepare(
-        `UPDATE users
-         SET name = ?,
-             email = ?,
-             role = ?,
-             is_active = ?,
-             password_hash = ?,
-             token_version = ?,
-             updated_at = datetime('now')
-         WHERE id = ?`,
-      )
-      .run(name, email, role, isActive, passwordHash, tokenVersion, id);
-
-    return this.findById(id, database);
+    const updated = await database.user.update({
+      where: { id },
+      data: {
+        password_hash: passwordHash,
+        token_version: { increment: 1 },
+      },
+    });
+    return mapUser(updated);
   }
 
-  deleteById(id: string, db?: DatabaseSync): boolean {
+  async adminUpdateUser(
+    id: string,
+    data: AdminUpdateUserDTO,
+    db?: DbClient,
+  ): Promise<UserRow | null> {
     const database = this.getDb(db);
-    const info = database.prepare('DELETE FROM users WHERE id = ?').run(id) as { changes?: number };
-    return (info.changes ?? 0) > 0;
+    const existing = await this.findById(id, database);
+    if (!existing) {
+      return null;
+    }
+
+    const updated = await database.user.update({
+      where: { id },
+      data: {
+        name: data.name ?? existing.name,
+        email: data.email !== undefined ? data.email : existing.email,
+        role: data.role ?? existing.role,
+        is_active: data.isActive !== undefined ? data.isActive : existing.is_active,
+        password_hash: data.passwordHash ?? existing.password_hash,
+        token_version: data.incrementTokenVersion
+          ? existing.token_version + 1
+          : existing.token_version,
+      },
+    });
+    return mapUser(updated);
+  }
+
+  async deleteById(id: string, db?: DbClient): Promise<boolean> {
+    const result = await this.getDb(db).user.deleteMany({
+      where: { id },
+    });
+    return result.count > 0;
   }
 }

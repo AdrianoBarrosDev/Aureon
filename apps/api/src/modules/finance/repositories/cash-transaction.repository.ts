@@ -1,5 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import type { CashTransaction as PrismaCashTransaction, Prisma } from '@prisma/client';
+import { prisma, toIsoString, type DbClient } from '../../../database/prisma.js';
 import type { CashTransaction, CashTransactionType, ReferenceType } from '../types/index.js';
 
 export interface CreateCashTransactionDTO {
@@ -18,183 +19,123 @@ export interface CashTransactionFilterOptions {
   transactionType?: CashTransactionType;
 }
 
-const CASH_TX_SELECT_COLUMNS =
-  'id, user_id, transaction_type, amount_cents, transaction_date, description, reference_type, reference_id, created_at';
-
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function mapCashTransaction(row: PrismaCashTransaction): CashTransaction {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    transaction_type: row.transaction_type as CashTransactionType,
+    amount_cents: row.amount_cents,
+    transaction_date: row.transaction_date,
+    description: row.description,
+    reference_type: (row.reference_type as ReferenceType | null) ?? null,
+    reference_id: row.reference_id,
+    created_at: toIsoString(row.created_at),
+  };
+}
 
 export class CashTransactionRepository {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DbClient = prisma) {}
 
-  findAll(userId: string): CashTransaction[] {
-    const stmt = this.db.prepare(`
-      SELECT ${CASH_TX_SELECT_COLUMNS}
-      FROM cash_transactions
-      WHERE user_id = ?
-      ORDER BY transaction_date DESC, created_at DESC
-    `);
-    return stmt.all(userId) as unknown as CashTransaction[];
+  private client(tx?: DbClient): DbClient {
+    return tx ?? this.db;
   }
 
-  findById(userId: string, id: string): CashTransaction | null {
-    const stmt = this.db.prepare(`
-      SELECT ${CASH_TX_SELECT_COLUMNS}
-      FROM cash_transactions
-      WHERE id = ? AND user_id = ?
-    `);
-    const result = stmt.get(id, userId) as unknown as CashTransaction | undefined;
-    return result ?? null;
+  async findAll(userId: string, tx?: DbClient): Promise<CashTransaction[]> {
+    const rows = await this.client(tx).cashTransaction.findMany({
+      where: { user_id: userId },
+      orderBy: [{ transaction_date: 'desc' }, { created_at: 'desc' }],
+    });
+    return rows.map(mapCashTransaction);
   }
 
-  findByPeriod(
+  async findById(userId: string, id: string, tx?: DbClient): Promise<CashTransaction | null> {
+    const row = await this.client(tx).cashTransaction.findFirst({
+      where: { id, user_id: userId },
+    });
+    return row ? mapCashTransaction(row) : null;
+  }
+
+  async findByPeriod(
     userId: string,
     startDate?: string,
     endDate?: string,
     transactionType?: CashTransactionType,
-  ): CashTransaction[];
-  /** @deprecated Legacy overload until DashboardService migrates to userId in Task 5 */
-  findByPeriod(
-    startDate?: string,
-    endDate?: string,
-    transactionType?: CashTransactionType,
-  ): CashTransaction[];
-  findByPeriod(
-    arg1?: string,
-    arg2?: string,
-    arg3?: string | CashTransactionType,
-    arg4?: CashTransactionType,
-  ): CashTransaction[] {
-    const hasUserId = typeof arg1 === 'string' && !ISO_DATE_RE.test(arg1);
-    const userId = hasUserId ? arg1 : undefined;
-    const startDate = hasUserId ? arg2 : arg1;
-    const endDate = hasUserId ? arg3 : arg2;
-    const transactionType = hasUserId ? arg4 : (arg3 as CashTransactionType | undefined);
-
-    const conditions: string[] = [];
-    const params: (string | number)[] = [];
-
-    if (userId) {
-      conditions.push('user_id = ?');
-      params.push(userId);
-    }
-    if (startDate) {
-      conditions.push('transaction_date >= ?');
-      params.push(startDate);
-    }
-    if (endDate) {
-      conditions.push('transaction_date <= ?');
-      params.push(endDate);
+    tx?: DbClient,
+  ): Promise<CashTransaction[]> {
+    const where: Prisma.CashTransactionWhereInput = { user_id: userId };
+    if (startDate || endDate) {
+      where.transaction_date = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      };
     }
     if (transactionType) {
-      conditions.push('transaction_type = ?');
-      params.push(transactionType);
+      where.transaction_type = transactionType;
     }
 
-    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const query = `
-      SELECT ${CASH_TX_SELECT_COLUMNS}
-      FROM cash_transactions
-      ${whereClause}
-      ORDER BY transaction_date DESC, created_at DESC
-    `;
-
-    const stmt = this.db.prepare(query);
-    return stmt.all(...params) as unknown as CashTransaction[];
+    const rows = await this.client(tx).cashTransaction.findMany({
+      where,
+      orderBy: [{ transaction_date: 'desc' }, { created_at: 'desc' }],
+    });
+    return rows.map(mapCashTransaction);
   }
 
-  create(userId: string, dto: CreateCashTransactionDTO): CashTransaction;
-  /** @deprecated Legacy overload until CreditCards/Investments/Dividends migrate to userId in Tasks 4-5 */
-  create(dto: CreateCashTransactionDTO): CashTransaction;
-  create(arg1: string | CreateCashTransactionDTO, arg2?: CreateCashTransactionDTO): CashTransaction {
-    const userId = typeof arg1 === 'string' ? arg1 : null;
-    const dto = typeof arg1 === 'string' ? arg2! : arg1;
-
-    const id = dto.id ?? randomUUID();
-    const referenceType = dto.reference_type ?? null;
-    const referenceId = dto.reference_id ?? null;
-
-    const stmt = this.db.prepare(`
-      INSERT INTO cash_transactions (id, user_id, transaction_type, amount_cents, transaction_date, description, reference_type, reference_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      id,
-      userId,
-      dto.transaction_type,
-      dto.amount_cents,
-      dto.transaction_date,
-      dto.description,
-      referenceType,
-      referenceId,
-    );
-
-    const created = userId
-      ? this.findById(userId, id)
-      : ((this.db
-          .prepare(`SELECT ${CASH_TX_SELECT_COLUMNS} FROM cash_transactions WHERE id = ?`)
-          .get(id) as unknown as CashTransaction | undefined) ?? null);
-    if (!created) {
-      throw new Error(`Falha ao recuperar movimentação recém-criada com id ${id}`);
-    }
-    return created;
+  async create(
+    userId: string,
+    dto: CreateCashTransactionDTO,
+    tx?: DbClient,
+  ): Promise<CashTransaction> {
+    const created = await this.client(tx).cashTransaction.create({
+      data: {
+        id: dto.id ?? randomUUID(),
+        user_id: userId,
+        transaction_type: dto.transaction_type,
+        amount_cents: dto.amount_cents,
+        transaction_date: dto.transaction_date,
+        description: dto.description,
+        reference_type: dto.reference_type ?? null,
+        reference_id: dto.reference_id ?? null,
+      },
+    });
+    return mapCashTransaction(created);
   }
 
-  delete(userId: string, id: string): boolean {
-    const stmt = this.db.prepare(`
-      DELETE FROM cash_transactions
-      WHERE id = ? AND user_id = ?
-    `);
-    const info = stmt.run(id, userId) as { changes?: number };
-    return (info.changes ?? 0) > 0;
+  async delete(userId: string, id: string, tx?: DbClient): Promise<boolean> {
+    const result = await this.client(tx).cashTransaction.deleteMany({
+      where: { id, user_id: userId },
+    });
+    return result.count > 0;
   }
 
-  findByReference(
+  async findByReference(
     userId: string,
     referenceType: ReferenceType,
     referenceId: string,
-  ): CashTransaction | null;
-  /** @deprecated Legacy overload until DividendService migrates to userId in Task 5 */
-  findByReference(referenceType: ReferenceType, referenceId: string): CashTransaction | null;
-  findByReference(
-    arg1: string,
-    arg2: ReferenceType | string,
-    arg3?: string,
-  ): CashTransaction | null {
-    const stmt =
-      arg3 !== undefined
-        ? this.db.prepare(`
-          SELECT ${CASH_TX_SELECT_COLUMNS}
-          FROM cash_transactions
-          WHERE user_id = ? AND reference_type = ? AND reference_id = ?
-        `)
-        : this.db.prepare(`
-          SELECT ${CASH_TX_SELECT_COLUMNS}
-          FROM cash_transactions
-          WHERE reference_type = ? AND reference_id = ?
-        `);
-    const result = (arg3 !== undefined ? stmt.get(arg1, arg2, arg3) : stmt.get(arg1, arg2)) as
-      | CashTransaction
-      | undefined;
-    return result ?? null;
+    tx?: DbClient,
+  ): Promise<CashTransaction | null> {
+    const row = await this.client(tx).cashTransaction.findFirst({
+      where: {
+        user_id: userId,
+        reference_type: referenceType,
+        reference_id: referenceId,
+      },
+    });
+    return row ? mapCashTransaction(row) : null;
   }
 
-  deleteByReference(userId: string, referenceType: ReferenceType, referenceId: string): boolean;
-  /** @deprecated Legacy overload until CreditCards/Investments/Dividends migrate to userId in Tasks 4-5 */
-  deleteByReference(referenceType: ReferenceType, referenceId: string): boolean;
-  deleteByReference(arg1: string, arg2: ReferenceType | string, arg3?: string): boolean {
-    const stmt =
-      arg3 !== undefined
-        ? this.db.prepare(`
-          DELETE FROM cash_transactions
-          WHERE user_id = ? AND reference_type = ? AND reference_id = ?
-        `)
-        : this.db.prepare(`
-          DELETE FROM cash_transactions
-          WHERE reference_type = ? AND reference_id = ?
-        `);
-    const info = (arg3 !== undefined ? stmt.run(arg1, arg2, arg3) : stmt.run(arg1, arg2)) as {
-      changes?: number;
-    };
-    return (info.changes ?? 0) > 0;
+  async deleteByReference(
+    userId: string,
+    referenceType: ReferenceType,
+    referenceId: string,
+    tx?: DbClient,
+  ): Promise<boolean> {
+    const result = await this.client(tx).cashTransaction.deleteMany({
+      where: {
+        user_id: userId,
+        reference_type: referenceType,
+        reference_id: referenceId,
+      },
+    });
+    return result.count > 0;
   }
 }

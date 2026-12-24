@@ -1,28 +1,21 @@
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
-import { closeDatabase, createDatabaseConnection, setDatabase } from '../database/connection.js';
-import { runMigrations } from '../database/migrator.js';
 import {
   authRateLimiter,
   generalRateLimiter,
   sensitiveRateLimiter,
 } from '../middlewares/rate-limiter.js';
 import { createTestAdminAndLogin, registerAndLoginUser } from './helpers/auth-test-helper.js';
+import { resetTestDatabase } from './helpers/db-test-helper.js';
 
 describe('Multi-Tenant Isolation & Authorization Boundaries', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     generalRateLimiter.reset();
     authRateLimiter.reset();
     sensitiveRateLimiter.reset();
 
-    const db = createDatabaseConnection(':memory:');
-    runMigrations(db);
-    setDatabase(db);
-  });
-
-  afterEach(() => {
-    closeDatabase();
+    await resetTestDatabase();
   });
 
   it('isola completamente dados entre Usuário A (admin) e Usuário B (member), retornando 404 em acessos cruzados e 403 em rotas admin', async () => {
@@ -380,13 +373,6 @@ describe('Multi-Tenant Isolation & Authorization Boundaries', () => {
 
     // --- Admin-only endpoints must reject User B (member) with 403 ---
     const adminOnlyChecks = await Promise.all([
-      request(app).get('/api/v1/backup').set('Cookie', userB.cookie),
-      request(app).post('/api/v1/backup').set('Cookie', userB.cookie),
-      request(app).get('/api/v1/backup/any.db/download').set('Cookie', userB.cookie),
-      request(app)
-        .post('/api/v1/backup/restore')
-        .set('Cookie', userB.cookie)
-        .send({ filename: 'any.db', confirm: true, currentPassword: userBPassword }),
       request(app).get('/api/v1/users').set('Cookie', userB.cookie),
       request(app)
         .post('/api/v1/users')
