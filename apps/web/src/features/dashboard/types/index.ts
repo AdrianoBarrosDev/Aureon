@@ -1,3 +1,5 @@
+import type { OpenInvoiceCardBreakdown } from '../../finance/types';
+
 export type DashboardPeriod = '30d' | '3m' | '6m' | '12m' | 'current_year' | 'all';
 
 export interface DashboardAllocationItem {
@@ -40,6 +42,7 @@ export interface DashboardSummaryResponse {
     total_expenses_pending_cents: number;
     monthly_balance_cents: number;
     open_invoices_total_cents?: number;
+    open_invoices_breakdown?: OpenInvoiceCardBreakdown[];
     monthly_account_expenses_cents?: number;
     monthly_card_expenses_cents?: number;
   };

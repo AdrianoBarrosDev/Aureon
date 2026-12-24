@@ -1,3 +1,5 @@
+import type { OpenInvoiceCardBreakdown } from '../../finance/services/finance.service.js';
+
 export interface PatrimonialSnapshot {
   id: string;
   user_id?: string | null;
@@ -53,6 +55,7 @@ export interface DashboardSummaryResponse {
     total_expenses_pending_cents: number;
     monthly_balance_cents: number;
     open_invoices_total_cents: number;
+    open_invoices_breakdown: OpenInvoiceCardBreakdown[];
     monthly_account_expenses_cents: number;
     monthly_card_expenses_cents: number;
   };

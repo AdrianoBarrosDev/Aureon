@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import { ArrowDownCircle, ArrowUpCircle, Clock, Wallet } from 'lucide-react';
 import styled from 'styled-components';
 import { formatCurrency } from '@aureon/shared';
+import { OpenInvoicesTooltip } from '../../../../components/common/OpenInvoicesTooltip';
 import type { FinanceSummary } from '../../types';
 
 export interface FinanceSummaryCardsProps {
@@ -57,7 +58,11 @@ const IconWrap = styled.span<{ $tone: 'income' | 'expense' | 'primary' | 'warnin
   }};
 `;
 
-const SubHint = styled.span`
+const SubHint = styled.div`
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 0.75rem;
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
@@ -116,7 +121,15 @@ export function FinanceSummaryCards({ summary }: FinanceSummaryCardsProps) {
           </IconWrap>
         </Header>
         <Value>{formatCents(availableCash)}</Value>
-        <SubHint>Livre após faturas: {formatCents(freeAfterInvoices)}</SubHint>
+        <SubHint>
+          <span>Livre após faturas: {formatCents(freeAfterInvoices)}</span>
+          <OpenInvoicesTooltip
+            breakdown={summary?.open_invoices_breakdown}
+            cashBalanceCents={availableCash}
+            openInvoicesTotalCents={openInvoices}
+            freeAfterInvoicesCents={freeAfterInvoices}
+          />
+        </SubHint>
       </StatCard>
 
       <StatCard>

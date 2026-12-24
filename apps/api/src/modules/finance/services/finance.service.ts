@@ -14,6 +14,7 @@ import {
   clampDayInMonth,
   computeInvoiceDates,
   resolveInvoiceMonthForExpense,
+  resolveInvoiceMonthsForFreeCash,
 } from '../../credit-cards/services/credit-card.service.js';
 import {
   CashTransactionRepository,
@@ -56,11 +57,30 @@ export interface MonthlyChartPoint {
   total_expenses_paid_cents: number;
 }
 
+export interface OpenInvoiceExpenseItem {
+  id: string;
+  description: string;
+  amount_cents: number;
+  expense_date: string;
+  invoice_month: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
+}
+
+export interface OpenInvoiceCardBreakdown {
+  credit_card_id: string;
+  card_name: string;
+  last_four: string;
+  total_cents: number;
+  expenses: OpenInvoiceExpenseItem[];
+}
+
 export interface FinanceSummaryResponse {
   available_cash: AvailableCashResult;
   monthly_summary: MonthlySummaryResult;
   last_6_months: MonthlyChartPoint[];
   open_invoices_total_cents: number;
+  open_invoices_breakdown: OpenInvoiceCardBreakdown[];
   monthly_account_expenses_cents: number;
   monthly_card_expenses_cents: number;
 }
@@ -891,24 +911,82 @@ export class FinanceService {
       }
     }
 
-    const openInvoicesTotalCents =
-      userId && userCards
-        ? userCards
-            .filter((card) => card.brand !== 'vr')
-            .reduce((sum, card) => {
-              const currentInvoiceMonth = resolveInvoiceMonthForExpense(
-                referenceDate,
-                card.closing_day ?? 25,
-              );
-              return sum + this.invoiceRepo.sumPendingByCard(userId, card.id, currentInvoiceMonth);
-            }, 0)
-        : this.invoiceRepo.sumAllPendingCreditCardExpenses(userId);
+    const openInvoicesBreakdown: OpenInvoiceCardBreakdown[] = [];
+    let openInvoicesTotalCents = 0;
+
+    if (userId && userCards) {
+      const eligibleMonthsToEnsure = new Set<string>();
+      const eligibleMonthsByCard = new Map<string, string[]>();
+
+      for (const card of userCards) {
+        if (card.brand === 'vr') continue;
+        const closingDay = card.closing_day ?? 25;
+        const dueDay = card.due_day ?? 5;
+        const baseWindow = resolveInvoiceMonthsForFreeCash(referenceDate, closingDay, dueDay);
+        const storedCurrentInvoice = this.invoiceRepo.findByCardAndMonth(
+          card.id,
+          baseWindow.currentInvoiceMonth,
+          userId,
+        );
+        const window = storedCurrentInvoice?.due_date
+          ? resolveInvoiceMonthsForFreeCash(
+              referenceDate,
+              closingDay,
+              dueDay,
+              storedCurrentInvoice.due_date,
+            )
+          : baseWindow;
+
+        eligibleMonthsByCard.set(card.id, window.eligibleMonths);
+        for (const ym of window.eligibleMonths) {
+          eligibleMonthsToEnsure.add(ym);
+        }
+      }
+
+      for (const ym of eligibleMonthsToEnsure) {
+        this.recurrenceMaterializer.ensureForInvoiceMonth(userId, ym, referenceDate);
+      }
+
+      for (const card of userCards) {
+        if (card.brand === 'vr') continue;
+        const eligibleMonths = eligibleMonthsByCard.get(card.id) ?? [];
+        const pendingExpenses = this.invoiceRepo.listPendingByCardAndMonths(
+          userId,
+          card.id,
+          eligibleMonths,
+        );
+        if (pendingExpenses.length === 0) continue;
+
+        const cardTotalCents = pendingExpenses.reduce((sum, exp) => sum + exp.amount_cents, 0);
+        if (cardTotalCents <= 0) continue;
+
+        openInvoicesTotalCents += cardTotalCents;
+        openInvoicesBreakdown.push({
+          credit_card_id: card.id,
+          card_name: card.name,
+          last_four: card.last_four,
+          total_cents: cardTotalCents,
+          expenses: pendingExpenses.map((exp) => ({
+            id: exp.id,
+            description: exp.description,
+            amount_cents: exp.amount_cents,
+            expense_date: exp.expense_date,
+            invoice_month: exp.invoice_month,
+            installment_number: exp.installment_number,
+            installment_total: exp.installment_total,
+          })),
+        });
+      }
+    } else {
+      openInvoicesTotalCents = this.invoiceRepo.sumAllPendingCreditCardExpenses(userId);
+    }
 
     return {
       available_cash: availableCash,
       monthly_summary: monthlySummary,
       last_6_months: last6Months,
       open_invoices_total_cents: openInvoicesTotalCents,
+      open_invoices_breakdown: openInvoicesBreakdown,
       monthly_account_expenses_cents: monthlyAccountExpensesCents,
       monthly_card_expenses_cents: monthlyCardExpensesCents,
     };

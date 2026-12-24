@@ -1,5 +1,6 @@
 import { Briefcase, Coins, Landmark, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import styled from 'styled-components';
+import { OpenInvoicesTooltip } from '../../../../components/common/OpenInvoicesTooltip';
 import type { DashboardSummaryResponse } from '../../types';
 import { formatCentsToBRL, formatPercentBR } from '../../utils/formatters';
 import { KpiCard } from '../KpiCard';
@@ -46,7 +47,17 @@ export function DashboardKpiCards({ summary, privacyMode }: DashboardKpiCardsPro
       <KpiCard
         title="Saldo em Conta"
         value={formatCentsToBRL(patrimony.cash_balance_cents)}
-        subtitle={`Livre após faturas: ${formatCentsToBRL(freeAfterInvoices)}`}
+        subtitle={
+          <>
+            <span>Livre após faturas: {formatCentsToBRL(freeAfterInvoices)}</span>
+            <OpenInvoicesTooltip
+              breakdown={monthly_operational.open_invoices_breakdown}
+              cashBalanceCents={patrimony.cash_balance_cents}
+              openInvoicesTotalCents={openInvoices}
+              freeAfterInvoicesCents={freeAfterInvoices}
+            />
+          </>
+        }
         icon={<Wallet size={18} />}
         tone={patrimony.cash_balance_cents >= 0 ? 'neutral' : 'expense'}
         hidden={privacyMode}

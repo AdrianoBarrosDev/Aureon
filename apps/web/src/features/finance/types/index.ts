@@ -75,6 +75,24 @@ export interface MonthlyChartPoint {
   total_expenses_paid_cents: number;
 }
 
+export interface OpenInvoiceExpenseItem {
+  id: string;
+  description: string;
+  amount_cents: number;
+  expense_date: string;
+  invoice_month: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
+}
+
+export interface OpenInvoiceCardBreakdown {
+  credit_card_id: string;
+  card_name: string;
+  last_four: string;
+  total_cents: number;
+  expenses: OpenInvoiceExpenseItem[];
+}
+
 export interface FinanceSummary {
   available_cash: {
     total_incomes_cents: number;
@@ -92,6 +110,7 @@ export interface FinanceSummary {
   };
   last_6_months: MonthlyChartPoint[];
   open_invoices_total_cents?: number;
+  open_invoices_breakdown?: OpenInvoiceCardBreakdown[];
   monthly_account_expenses_cents?: number;
   monthly_card_expenses_cents?: number;
 }

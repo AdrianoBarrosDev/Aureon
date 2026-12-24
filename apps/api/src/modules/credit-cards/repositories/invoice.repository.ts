@@ -198,6 +198,67 @@ export class InvoiceRepository {
     return result?.total_cents ?? 0;
   }
 
+  listPendingByCard(
+    userId: string,
+    creditCardId: string,
+    currentInvoiceMonth?: string,
+  ): Expense[] {
+    const columns = `id, user_id, category_id, description, amount_cents, expense_date, due_date, payment_status,
+             recurrence, recurrence_rule_id, occurrence_month, notes, credit_card_id, invoice_month, installment_group_id,
+             installment_number, installment_total, created_at, updated_at`;
+
+    if (!currentInvoiceMonth) {
+      const stmt = this.db.prepare(`
+        SELECT ${columns}
+        FROM expenses
+        WHERE user_id = ? AND credit_card_id = ? AND payment_status = 'pending'
+        ORDER BY invoice_month ASC, expense_date ASC, created_at ASC
+      `);
+      return stmt.all(userId, creditCardId) as unknown as Expense[];
+    }
+
+    const stmt = this.db.prepare(`
+      SELECT ${columns}
+      FROM expenses
+      WHERE user_id = ?
+        AND credit_card_id = ?
+        AND payment_status = 'pending'
+        AND (
+          recurrence_rule_id IS NULL
+          OR installment_group_id IS NOT NULL
+          OR invoice_month <= ?
+        )
+      ORDER BY invoice_month ASC, expense_date ASC, created_at ASC
+    `);
+    return stmt.all(userId, creditCardId, currentInvoiceMonth) as unknown as Expense[];
+  }
+
+  listPendingByCardAndMonths(
+    userId: string,
+    creditCardId: string,
+    invoiceMonths: string[],
+  ): Expense[] {
+    if (invoiceMonths.length === 0) {
+      return [];
+    }
+
+    const columns = `id, user_id, category_id, description, amount_cents, expense_date, due_date, payment_status,
+             recurrence, recurrence_rule_id, occurrence_month, notes, credit_card_id, invoice_month, installment_group_id,
+             installment_number, installment_total, created_at, updated_at`;
+    const placeholders = invoiceMonths.map(() => '?').join(', ');
+
+    const stmt = this.db.prepare(`
+      SELECT ${columns}
+      FROM expenses
+      WHERE user_id = ?
+        AND credit_card_id = ?
+        AND payment_status = 'pending'
+        AND invoice_month IN (${placeholders})
+      ORDER BY invoice_month ASC, expense_date ASC, created_at ASC
+    `);
+    return stmt.all(userId, creditCardId, ...invoiceMonths) as unknown as Expense[];
+  }
+
   sumAllPendingCreditCardExpenses(userId?: string): number {
     const stmt =
       userId !== undefined

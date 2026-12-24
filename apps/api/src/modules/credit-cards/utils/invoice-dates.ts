@@ -49,3 +49,42 @@ export function resolveInvoiceMonthForExpense(expenseDate: string, closingDay: n
   const baseMonth = `${year}-${pad2(month)}`;
   return day >= closingDay ? addMonthsToYearMonth(baseMonth, 1) : baseMonth;
 }
+
+export interface FreeCashInvoiceWindow {
+  currentInvoiceMonth: string;
+  currentDueDate: string;
+  nextInvoiceMonth: string;
+  includeNextInvoice: boolean;
+  eligibleMonths: string[];
+}
+
+/**
+ * Determina quais meses de fatura devem ser descontados no indicador "Livre após faturas":
+ * - Sempre considera a fatura cujo vencimento (due_date) cai no mês calendário atual (se ainda houver itens pendentes).
+ * - Inclui a fatura do mês seguinte somente após o vencimento da fatura atual (`referenceDate > currentDueDate`).
+ */
+export function resolveInvoiceMonthsForFreeCash(
+  referenceDate: string,
+  closingDay: number,
+  dueDay: number,
+  storedCurrentDueDate?: string | null,
+): FreeCashInvoiceWindow {
+  const calendarMonth = referenceDate.slice(0, 7);
+  const currentInvoiceMonth =
+    dueDay <= closingDay ? addMonthsToYearMonth(calendarMonth, -1) : calendarMonth;
+  const computed = computeInvoiceDates(currentInvoiceMonth, closingDay, dueDay);
+  const currentDueDate = storedCurrentDueDate ?? computed.due_date;
+  const nextInvoiceMonth = addMonthsToYearMonth(currentInvoiceMonth, 1);
+  const includeNextInvoice = referenceDate > currentDueDate;
+  const eligibleMonths = includeNextInvoice
+    ? [currentInvoiceMonth, nextInvoiceMonth]
+    : [currentInvoiceMonth];
+
+  return {
+    currentInvoiceMonth,
+    currentDueDate,
+    nextInvoiceMonth,
+    includeNextInvoice,
+    eligibleMonths,
+  };
+}

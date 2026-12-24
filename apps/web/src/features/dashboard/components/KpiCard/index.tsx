@@ -6,7 +6,7 @@ export type KpiTone = 'primary' | 'income' | 'expense' | 'warning' | 'neutral';
 export interface KpiCardProps {
   title: string;
   value: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   icon: ReactNode;
   tone?: KpiTone;
   hidden?: boolean;
@@ -90,7 +90,13 @@ const ValueText = styled.div<{ $tone: KpiTone }>`
   text-overflow: ellipsis;
 `;
 
-const SubText = styled.span`
+const SubText = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textMuted};
 `;

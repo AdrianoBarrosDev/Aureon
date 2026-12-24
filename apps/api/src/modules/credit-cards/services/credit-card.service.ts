@@ -16,6 +16,7 @@ import {
   clampDayInMonth,
   computeInvoiceDates,
   resolveInvoiceMonthForExpense,
+  resolveInvoiceMonthsForFreeCash,
 } from '../utils/invoice-dates.js';
 import type {
   CreditCard,
@@ -55,6 +56,7 @@ export {
   clampDayInMonth,
   computeInvoiceDates,
   resolveInvoiceMonthForExpense,
+  resolveInvoiceMonthsForFreeCash,
 };
 
 function diffDaysIso(fromIso: string, toIso: string): number {
