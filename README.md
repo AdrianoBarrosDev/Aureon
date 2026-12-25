@@ -6,7 +6,7 @@ Sistema de Gestão Financeira Pessoal e Investimentos.
 
 Monorepo com npm workspaces:
 
-- `apps/api` — Backend Node.js + Express + SQLite (`node:sqlite`)
+- `apps/api` — Backend Node.js + Express + Prisma (PostgreSQL / Neon)
 - `apps/web` — Frontend React + Vite + TypeScript
 - `packages/shared` — Tipos e utilitários compartilhados
 
@@ -17,64 +17,59 @@ Monorepo com npm workspaces:
 ### Pré-requisitos
 - [Docker](https://www.docker.com/) e Docker Compose
 
-### Subindo a aplicação
+### Subindo a aplicação completa (`postgres` + `api` + `web`)
 
 ```bash
 docker compose up -d --build
 ```
 
-A aplicação ficará disponível em:
-- `http://localhost:3000` (e também mapeada na porta `5173`)
-- Healthcheck: `http://localhost:3000/health`
+Ao subir, a API executa automaticamente `prisma migrate deploy` no PostgreSQL local e a stack fica disponível em:
+- **Frontend (Web):** `http://localhost:8081` (também acessível pelo celular na mesma rede em `http://<IP-DO-PC>:8081`)
+- **Backend (API):** `http://localhost:3000` (e via proxy reverso em `http://localhost:8081/api/v1`)
+- **Healthcheck:** `http://localhost:8081/health` (ou `http://localhost:3000/health`)
+- **PostgreSQL:** `localhost:5433`
+
+As portas podem ser personalizadas via `.env` na raiz (`WEB_PORT`, `API_PORT`, `POSTGRES_PORT`).
 
 ### Persistência de dados
-Os diretórios locais são montados no container:
-- `./data` → `/app/data` (banco SQLite `aureon.db`)
-- `./backups` → `/app/backups` (backups gerados)
-- `./logs` → `/app/logs` (logs da aplicação)
+Os dados do PostgreSQL são mantidos no volume Docker nomeado `pgdata`.
 
 ### Comandos úteis (Docker)
 
 ```bash
-# Ver logs
-docker compose logs -f aureon
+# Ver status dos containers
+docker compose ps
 
-# Parar o container
+# Ver logs de todos os serviços (ou de um específico: api, web, postgres)
+docker compose logs -f
+
+# Parar os containers (mantendo o banco no volume pgdata)
 docker compose down
 ```
 
 ---
 
-## Como Subir sem Docker
+## Como Subir sem Docker (Desenvolvimento)
 
 ### Pré-requisitos
-- **Node.js 24+** (necessário para o módulo nativo `node:sqlite`)
+- **Node.js 22/24+**
 - **npm**
+- PostgreSQL local (ex.: `docker compose up -d postgres` na porta `5433`) ou banco Neon configurado em `.env`
 
-### 1. Instalar dependências
+### 1. Instalar dependências e aplicar migrations
 
 ```bash
 npm install
+npm run db:migrate:deploy
 ```
 
 ### 2. Modo Desenvolvimento
 
-Inicia API e Frontend em modo watch:
+Inicia API (`http://localhost:3000`) e Frontend (`http://localhost:5173`) em modo watch:
 
 ```bash
 npm run dev
 ```
-
-### 3. Modo Produção (Build local)
-
-Compila todos os workspaces e inicia o servidor (que também serve os arquivos estáticos do frontend):
-
-```bash
-npm run build
-node apps/api/dist/server.js
-```
-
-Por padrão, o servidor sobe na porta `3000` (configurável via variável de ambiente `PORT`, além de `DATA_DIR` e `LOG_LEVEL`).
 
 ---
 
