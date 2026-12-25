@@ -25,6 +25,7 @@ const HeaderTitleGroup = styled.div`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing.sm};
+  min-width: 0;
 `;
 
 const DangerIconBadge = styled.div`
@@ -47,6 +48,7 @@ const Message = styled.p`
   strong {
     color: ${({ theme }) => theme.colors.textPrimary};
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
 `;
 
@@ -65,10 +67,11 @@ const ScopeLabel = styled.span`
 const ScopeList = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.xs};
+  gap: ${({ theme }) => theme.spacing.sm};
 `;
 
 const ScopeOption = styled.label<{ $selected: boolean; $disabled: boolean }>`
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: ${({ theme }) => theme.spacing.sm};
@@ -81,6 +84,11 @@ const ScopeOption = styled.label<{ $selected: boolean; $disabled: boolean }>`
   cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
   opacity: ${({ $disabled }) => ($disabled ? 0.6 : 1)};
   transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &:focus-within {
+    outline: 2px solid ${({ theme }) => theme.colors.primary};
+    outline-offset: 2px;
+  }
 
   &:hover {
     border-color: ${({ theme, $selected, $disabled }) => {
@@ -192,8 +200,15 @@ export function DeleteConfirmModal({
   };
 
   return (
-    <ModalBackdrop role="dialog" aria-modal="true" aria-label="Confirmar exclusão">
-      <ModalCard>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirmar exclusão"
+      onClick={() => {
+        if (!isDeleting) onClose();
+      }}
+    >
+      <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <HeaderTitleGroup>
             <DangerIconBadge aria-hidden="true">

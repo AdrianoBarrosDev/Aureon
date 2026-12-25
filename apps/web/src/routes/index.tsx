@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AdminRoute } from '../features/auth/components/AdminRoute';
 import { ProtectedRoute } from '../features/auth/components/ProtectedRoute';
 import { AccountSettingsPage } from '../features/auth/pages/AccountSettingsPage';
@@ -16,9 +17,22 @@ import { InvestmentsPage } from '../features/investments/pages/InvestmentsPage';
 import { TransactionHistoryPage } from '../features/investments/pages/TransactionHistoryPage';
 import { AppLayout } from '../layouts/AppLayout';
 
+function ScrollToTop() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [pathname]);
+
+  return null;
+}
+
 export function AppRoutes() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />

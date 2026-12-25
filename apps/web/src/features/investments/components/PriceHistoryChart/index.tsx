@@ -10,12 +10,17 @@ import {
 } from 'recharts';
 import styled, { useTheme } from 'styled-components';
 import { EmptyState } from '../../../../components/common/EmptyState';
+import { formatCompactBRL, useIsMobile } from '../../../../hooks/useIsMobile';
 import { formatCentsToBRL } from '../../schemas/investment-form.schema';
 import type { AssetPrice } from '../../types';
 
 const ChartBox = styled.div`
   width: 100%;
   height: 220px;
+
+  ${({ theme }) => theme.media.mobile} {
+    height: 200px;
+  }
 `;
 
 const TooltipBox = styled.div`
@@ -55,8 +60,15 @@ export interface PriceHistoryChartProps {
   prices: AssetPrice[];
 }
 
+function formatShortDate(iso: string): string {
+  const [, m, d] = iso.split('-');
+  if (!m || !d) return iso;
+  return `${d}/${m}`;
+}
+
 export function PriceHistoryChart({ prices }: PriceHistoryChartProps) {
   const theme = useTheme();
+  const isMobile = useIsMobile();
 
   if (prices.length === 0) {
     return (
@@ -75,7 +87,14 @@ export function PriceHistoryChart({ prices }: PriceHistoryChartProps) {
   return (
     <ChartBox>
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+        <AreaChart
+          data={data}
+          margin={
+            isMobile
+              ? { top: 10, right: 6, left: -6, bottom: 0 }
+              : { top: 10, right: 12, left: 0, bottom: 0 }
+          }
+        >
           <defs>
             <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor={theme.colors.primary} stopOpacity={0.35} />
@@ -86,14 +105,19 @@ export function PriceHistoryChart({ prices }: PriceHistoryChartProps) {
           <XAxis
             dataKey="reference_date"
             stroke={theme.colors.textSecondary}
-            fontSize={12}
+            fontSize={isMobile ? 11 : 12}
             tickLine={false}
+            minTickGap={24}
+            tickFormatter={formatShortDate}
           />
           <YAxis
             stroke={theme.colors.textSecondary}
-            fontSize={12}
+            fontSize={isMobile ? 11 : 12}
             tickLine={false}
-            tickFormatter={(v: number) => `R$ ${v.toFixed(0)}`}
+            width={isMobile ? 56 : 68}
+            tickFormatter={(v: number) =>
+              Math.abs(v) >= 1000 ? formatCompactBRL(v) : `R$ ${v.toFixed(2).replace('.', ',')}`
+            }
             domain={['auto', 'auto']}
           />
           <Tooltip content={<CustomTooltip />} />

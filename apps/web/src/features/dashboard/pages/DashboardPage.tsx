@@ -53,6 +53,10 @@ const PageWrapper = styled.div`
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
   min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const PageHeader = styled.header`
@@ -60,7 +64,13 @@ const PageHeader = styled.header`
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: ${({ theme }) => theme.spacing.md};
+  gap: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const TitleBlock = styled.div`
@@ -73,11 +83,19 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const AlertBanner = styled.div<{ $overdue: boolean }>`
@@ -93,14 +111,30 @@ const AlertBanner = styled.div<{ $overdue: boolean }>`
   border: 1px solid
     ${({ theme, $overdue }) => ($overdue ? theme.colors.expense : theme.colors.warning)};
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 12px 14px;
+    border-radius: ${({ theme }) => theme.radii.md};
+  }
 `;
 
 const AlertMessage = styled.div`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   font-size: 0.9375rem;
   font-weight: 600;
+  min-width: 0;
+  flex: 1 1 220px;
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const AlertActions = styled.div`
@@ -108,6 +142,14 @@ const AlertActions = styled.div`
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+
+    & > button {
+      flex: 1;
+    }
+  }
 `;
 
 const BentoGrid = styled.div`
@@ -126,6 +168,7 @@ const BentoGrid = styled.div`
 
   ${({ theme }) => theme.media.mobile} {
     grid-template-columns: 1fr;
+    gap: ${({ theme }) => theme.spacing.md};
   }
 `;
 
@@ -134,6 +177,10 @@ const ColumnStack = styled.div`
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
   min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: contents;
+  }
 `;
 
 const RightColumnStack = styled(ColumnStack)`
@@ -148,7 +195,15 @@ const RightColumnStack = styled(ColumnStack)`
   }
 
   ${({ theme }) => theme.media.mobile} {
-    grid-template-columns: 1fr;
+    display: contents;
+  }
+`;
+
+const MobileOrderSlot = styled.div<{ $order: number }>`
+  min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    order: ${({ $order }) => $order};
   }
 `;
 
@@ -175,13 +230,18 @@ const CircleNavBtn = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 1px solid ${({ theme }) => theme.colors.border};
   background-color: ${({ theme }) => theme.colors.surface};
   color: ${({ theme }) => theme.colors.textPrimary};
   cursor: pointer;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    width: 40px;
+    height: 40px;
+  }
 
   &:hover {
     background-color: ${({ theme }) => theme.colors.surfaceElevated};
@@ -221,6 +281,7 @@ const QuickActionBtn = styled.button`
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
+  min-height: 44px;
   border-radius: ${({ theme }) => theme.radii.md};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
@@ -354,7 +415,7 @@ export function DashboardPage() {
 
       <BentoGrid>
         <ColumnStack>
-          <div>
+          <MobileOrderSlot $order={3}>
             <CardCarouselHeader>
               <SectionLabel>Meus Cartões</SectionLabel>
               {cards.length > 1 && (
@@ -364,14 +425,14 @@ export function DashboardPage() {
                     aria-label="Cartão anterior"
                     onClick={() => setCardIndex((prev) => (prev - 1 + cards.length) % cards.length)}
                   >
-                    <ChevronLeft size={15} />
+                    <ChevronLeft size={16} />
                   </CircleNavBtn>
                   <CircleNavBtn
                     type="button"
                     aria-label="Próximo cartão"
                     onClick={() => setCardIndex((prev) => (prev + 1) % cards.length)}
                   >
-                    <ChevronRight size={15} />
+                    <ChevronRight size={16} />
                   </CircleNavBtn>
                 </CarouselNav>
               )}
@@ -396,52 +457,69 @@ export function DashboardPage() {
                 <span>Cadastrar Cartão de Crédito</span>
               </EmptyCardBox>
             )}
-          </div>
+          </MobileOrderSlot>
 
-          <Card title="Ações Rápidas">
-            <QuickActionsGrid>
-              <QuickActionBtn type="button" onClick={() => navigate('/finances')}>
-                <ArrowDownCircle size={16} />
-                <span>Nova Despesa</span>
-              </QuickActionBtn>
-              <QuickActionBtn type="button" onClick={() => navigate('/finances')}>
-                <ArrowUpCircle size={16} />
-                <span>Nova Receita</span>
-              </QuickActionBtn>
-              <QuickActionBtn type="button" onClick={() => navigate('/cards')}>
-                <CreditCard size={16} />
-                <span>Cartões</span>
-              </QuickActionBtn>
-              <QuickActionBtn type="button" onClick={() => navigate('/investments')}>
-                <TrendingUp size={16} />
-                <span>Investir</span>
-              </QuickActionBtn>
-            </QuickActionsGrid>
-          </Card>
+          <MobileOrderSlot $order={2}>
+            <Card title="Ações Rápidas">
+              <QuickActionsGrid>
+                <QuickActionBtn type="button" onClick={() => navigate('/finances')}>
+                  <ArrowDownCircle size={16} />
+                  <span>Nova Despesa</span>
+                </QuickActionBtn>
+                <QuickActionBtn type="button" onClick={() => navigate('/finances')}>
+                  <ArrowUpCircle size={16} />
+                  <span>Nova Receita</span>
+                </QuickActionBtn>
+                <QuickActionBtn type="button" onClick={() => navigate('/cards')}>
+                  <CreditCard size={16} />
+                  <span>Cartões</span>
+                </QuickActionBtn>
+                <QuickActionBtn type="button" onClick={() => navigate('/investments')}>
+                  <TrendingUp size={16} />
+                  <span>Investir</span>
+                </QuickActionBtn>
+              </QuickActionsGrid>
+            </Card>
+          </MobileOrderSlot>
 
-          <MonthlyOperationalSummary monthly={summary.monthly_operational} privacyMode={privacyMode} />
+          <MobileOrderSlot $order={5}>
+            <MonthlyOperationalSummary
+              monthly={summary.monthly_operational}
+              privacyMode={privacyMode}
+            />
+          </MobileOrderSlot>
         </ColumnStack>
 
         <ColumnStack>
-          <DashboardKpiCards summary={summary} privacyMode={privacyMode} />
+          <MobileOrderSlot $order={1}>
+            <DashboardKpiCards summary={summary} privacyMode={privacyMode} />
+          </MobileOrderSlot>
 
-          <PatrimonyEvolutionChart
-            evolution={evolutionQuery.data}
-            period={period}
-            onPeriodChange={setPeriod}
-            privacyMode={privacyMode}
-            isLoading={evolutionQuery.isLoading}
-          />
+          <MobileOrderSlot $order={4}>
+            <PatrimonyEvolutionChart
+              evolution={evolutionQuery.data}
+              period={period}
+              onPeriodChange={setPeriod}
+              privacyMode={privacyMode}
+              isLoading={evolutionQuery.isLoading}
+            />
+          </MobileOrderSlot>
 
-          <UpcomingEventsWidget
-            events={eventsQuery.data?.events ?? []}
-            privacyMode={privacyMode}
-          />
+          <MobileOrderSlot $order={6}>
+            <UpcomingEventsWidget
+              events={eventsQuery.data?.events ?? []}
+              privacyMode={privacyMode}
+            />
+          </MobileOrderSlot>
         </ColumnStack>
 
         <RightColumnStack>
-          <AssetAllocationChart allocation={summary.allocation} privacyMode={privacyMode} />
-          <TopAssetsWidget assets={summary.top_assets} privacyMode={privacyMode} />
+          <MobileOrderSlot $order={7}>
+            <AssetAllocationChart allocation={summary.allocation} privacyMode={privacyMode} />
+          </MobileOrderSlot>
+          <MobileOrderSlot $order={8}>
+            <TopAssetsWidget assets={summary.top_assets} privacyMode={privacyMode} />
+          </MobileOrderSlot>
         </RightColumnStack>
       </BentoGrid>
     </PageWrapper>

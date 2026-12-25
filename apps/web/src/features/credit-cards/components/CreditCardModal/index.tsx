@@ -168,7 +168,14 @@ export function CreditCardModal({
   };
 
   return (
-    <ModalBackdrop role="dialog" aria-modal="true" aria-label="Cartão de Crédito" onClick={onClose}>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label="Cartão de Crédito"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
       <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <ModalTitle>{initialData ? 'Editar Cartão' : 'Novo Cartão de Crédito'}</ModalTitle>
@@ -199,7 +206,13 @@ export function CreditCardModal({
 
             <Field>
               <Label htmlFor="card-last-four">4 últimos dígitos</Label>
-              <Input id="card-last-four" maxLength={4} placeholder="1234" {...register('last_four')} />
+              <Input
+                id="card-last-four"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="1234"
+                {...register('last_four')}
+              />
               {errors.last_four && <ErrorText>{errors.last_four.message}</ErrorText>}
             </Field>
           </RowFields>
@@ -207,7 +220,12 @@ export function CreditCardModal({
           <RowFields>
             <Field>
               <Label htmlFor="card-limit">{isVr ? 'Valor de Recarga (R$)' : 'Limite Total (R$)'}</Label>
-              <Input id="card-limit" placeholder={isVr ? '1.000,00' : '5.000,00'} {...register('limit_display')} />
+              <Input
+                id="card-limit"
+                inputMode="decimal"
+                placeholder={isVr ? '1.000,00' : '5.000,00'}
+                {...register('limit_display')}
+              />
               {errors.limit_display && <ErrorText>{errors.limit_display.message}</ErrorText>}
             </Field>
 
@@ -227,13 +245,21 @@ export function CreditCardModal({
             <RowFields>
               <Field>
                 <Label htmlFor="card-recharge">Dia de Recarga</Label>
-                <Input id="card-recharge" type="number" min={1} max={31} {...register('recharge_day')} />
+                <Input
+                  id="card-recharge"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={31}
+                  {...register('recharge_day')}
+                />
                 {errors.recharge_day && <ErrorText>{errors.recharge_day.message}</ErrorText>}
               </Field>
               <Field>
                 <Label htmlFor="card-initial-balance">Saldo Inicial / Acumulado (R$)</Label>
                 <Input
                   id="card-initial-balance"
+                  inputMode="decimal"
                   placeholder="0,00"
                   {...register('initial_balance_display')}
                 />
@@ -246,20 +272,34 @@ export function CreditCardModal({
             <RowFields>
               <Field>
                 <Label htmlFor="card-closing">Dia de Fechamento</Label>
-                <Input id="card-closing" type="number" min={1} max={31} {...register('closing_day')} />
+                <Input
+                  id="card-closing"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={31}
+                  {...register('closing_day')}
+                />
                 {errors.closing_day && <ErrorText>{errors.closing_day.message}</ErrorText>}
               </Field>
 
               <Field>
                 <Label htmlFor="card-due">Dia de Vencimento</Label>
-                <Input id="card-due" type="number" min={1} max={31} {...register('due_day')} />
+                <Input
+                  id="card-due"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={31}
+                  {...register('due_day')}
+                />
                 {errors.due_day && <ErrorText>{errors.due_day.message}</ErrorText>}
               </Field>
             </RowFields>
           )}
 
           <ModalFooter>
-            <Button type="button" variant="secondary" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
               Cancelar
             </Button>
             <Button type="submit" disabled={isSubmitting}>

@@ -19,7 +19,8 @@ const Grid = styled.div`
   }
 
   ${({ theme }) => theme.media.mobile} {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 `;
 
@@ -31,15 +32,27 @@ const StatCard = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
+  min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 12px;
+    gap: 6px;
+  }
 `;
 
 const Header = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   color: ${({ theme }) => theme.colors.textSecondary};
   font-size: 0.875rem;
   font-weight: 500;
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
 `;
 
 const IconWrap = styled.span<{ $tone: 'income' | 'expense' | 'primary' | 'warning' }>`
@@ -49,6 +62,13 @@ const IconWrap = styled.span<{ $tone: 'income' | 'expense' | 'primary' | 'warnin
   width: 34px;
   height: 34px;
   border-radius: ${({ theme }) => theme.radii.sm};
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 28px;
+    height: 28px;
+  }
+
   color: ${({ theme, $tone }) => theme.colors[$tone]};
   background-color: ${({ theme, $tone }) => {
     if ($tone === 'income') return theme.colors.incomeSoft;
@@ -62,14 +82,17 @@ const SubHint = styled.div`
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px 6px;
   font-size: 0.75rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+  line-height: 1.3;
 `;
 
 const Value = styled.div<{ $color?: string }>`
-  font-size: 1.5rem;
+  font-size: clamp(1rem, 4.2vw, 1.5rem);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   color: ${({ theme, $color }) => $color ?? theme.colors.textPrimary};
 `;
 

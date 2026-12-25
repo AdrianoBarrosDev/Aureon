@@ -173,7 +173,6 @@ export function RegisterPage() {
               placeholder="Seu nome"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              autoFocus
             />
             {fieldErrors.name && <ErrorText>{fieldErrors.name}</ErrorText>}
           </Field>

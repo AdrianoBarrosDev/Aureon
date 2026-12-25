@@ -64,6 +64,10 @@ const StatusOption = styled.button<{ $active: boolean; $tone: 'paid' | 'pending'
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
+
+  ${({ theme }) => theme.media.mobile} {
+    min-height: 44px;
+  }
 `;
 
 const CardInfoBox = styled.div`
@@ -209,8 +213,15 @@ export function ExpenseModal({
   };
 
   return (
-    <ModalBackdrop role="dialog" aria-modal="true" aria-label="Formulário de despesa">
-      <ModalCard>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label="Formulário de despesa"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
+      <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <ModalTitle>{initialData ? 'Editar Despesa' : 'Nova Despesa'}</ModalTitle>
           <CloseButton type="button" aria-label="Fechar modal" onClick={onClose}>

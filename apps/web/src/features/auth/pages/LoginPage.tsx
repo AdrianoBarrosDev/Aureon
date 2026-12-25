@@ -118,7 +118,6 @@ export function LoginPage() {
               placeholder="ex: usuario ou nome@dominio.com"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              autoFocus
             />
             {fieldErrors.identifier && <ErrorText>{fieldErrors.identifier}</ErrorText>}
           </Field>

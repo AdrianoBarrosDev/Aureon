@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="aureon-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#133C2E" />
+      <stop offset="100%" stop-color="#1B513F" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#aureon-bg)" />
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="2" />
+  <path
+    fill="#FFFFFF"
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    d="M22.3 16H28.7L40 48H33.4L31 41.2H20L17.6 48H11L22.3 16ZM25.5 25.63L21.91 35.8H29.09L25.5 25.63Z"
+  />
+  <circle cx="48" cy="43" r="5" fill="#B9F36B" />
+</svg>

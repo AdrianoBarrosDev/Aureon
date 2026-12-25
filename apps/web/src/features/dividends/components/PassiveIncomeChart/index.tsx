@@ -12,6 +12,7 @@ import {
 import styled, { useTheme } from 'styled-components';
 import { Card } from '../../../../components/common/Card';
 import { EmptyState } from '../../../../components/common/EmptyState';
+import { formatCompactBRL, useIsMobile } from '../../../../hooks/useIsMobile';
 import { MONTH_SHORT_LABELS } from '../../constants/labels';
 import { formatCentsToBRL } from '../../schemas/dividend-form.schema';
 import type { MonthlyPassiveIncomeItem } from '../../types';
@@ -24,6 +25,10 @@ export interface PassiveIncomeChartProps {
 const ChartWrapper = styled.div`
   width: 100%;
   height: 290px;
+
+  ${({ theme }) => theme.media.mobile} {
+    height: 240px;
+  }
 `;
 
 const TooltipBox = styled.div`
@@ -83,6 +88,7 @@ function CustomTooltip({ active, payload, label }: CustomTooltipProps) {
 
 export function PassiveIncomeChart({ year, data }: PassiveIncomeChartProps) {
   const theme = useTheme();
+  const isMobile = useIsMobile();
 
   const chartData = data.map((item) => ({
     label: MONTH_SHORT_LABELS[item.month - 1] ?? `M${item.month}`,
@@ -105,16 +111,32 @@ export function PassiveIncomeChart({ year, data }: PassiveIncomeChartProps) {
       ) : (
         <ChartWrapper>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+            <BarChart
+              data={chartData}
+              margin={
+                isMobile
+                  ? { top: 8, right: 6, left: -6, bottom: 0 }
+                  : { top: 8, right: 16, left: 0, bottom: 0 }
+              }
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={theme.colors.border} vertical={false} />
-              <XAxis dataKey="label" stroke={theme.colors.textSecondary} fontSize={12} />
+              <XAxis
+                dataKey="label"
+                stroke={theme.colors.textSecondary}
+                fontSize={isMobile ? 11 : 12}
+                minTickGap={isMobile ? 14 : 8}
+                interval={isMobile ? 'preserveStartEnd' : 0}
+              />
               <YAxis
                 stroke={theme.colors.textSecondary}
-                fontSize={12}
-                tickFormatter={(val: number) => `R$ ${val}`}
+                fontSize={isMobile ? 11 : 12}
+                width={isMobile ? 56 : 72}
+                tickFormatter={(val: number) =>
+                  isMobile ? formatCompactBRL(val) : `R$ ${val.toLocaleString('pt-BR')}`
+                }
               />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }} />
-              <Legend wrapperStyle={{ fontSize: '0.875rem' }} />
+              <Legend wrapperStyle={{ fontSize: isMobile ? '0.75rem' : '0.875rem' }} />
               <Bar dataKey="Recebido" fill={theme.colors.income} radius={[4, 4, 0, 0]} />
               <Bar dataKey="Previsto" fill={theme.colors.warning} radius={[4, 4, 0, 0]} />
             </BarChart>

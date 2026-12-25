@@ -29,9 +29,20 @@ export const theme = {
     desktopMin: '1024px',
   },
   media: {
+    xs: '@media (max-width: 479px)',
     mobile: '@media (max-width: 767px)',
     tablet: '@media (min-width: 768px) and (max-width: 1023px)',
+    tabletDown: '@media (max-width: 1023px)',
     desktop: '@media (min-width: 1024px)',
+  },
+  zIndex: {
+    stickyHeader: 30,
+    floatingAction: 35,
+    sidebarBackdrop: 40,
+    sidebar: 45,
+    drawer: 50,
+    popover: 55,
+    modal: 60,
   },
   radii: {
     sm: '8px',

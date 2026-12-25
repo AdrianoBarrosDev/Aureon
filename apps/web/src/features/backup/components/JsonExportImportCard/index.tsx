@@ -29,7 +29,7 @@ const Grid = styled.div`
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: ${({ theme }) => theme.spacing.lg};
 
-  ${({ theme }) => theme.media.mobile} {
+  ${({ theme }) => theme.media.tabletDown} {
     grid-template-columns: 1fr;
   }
 `;
@@ -38,6 +38,32 @@ const SectionBox = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.md};
+  min-width: 0;
+`;
+
+const ExportLinkButton = styled.a`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  font-size: 0.9375rem;
+  font-weight: 500;
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  color: ${({ theme }) => theme.colors.textPrimary};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    border-color: ${({ theme }) => theme.colors.textSecondary};
+  }
+
+  ${({ theme }) => theme.media.mobile} {
+    min-height: 44px;
+    width: 100%;
+  }
 `;
 
 const SectionTitle = styled.h3`
@@ -52,13 +78,15 @@ const Description = styled.p`
   line-height: 1.5;
 `;
 
-const DropZone = styled.div<{ $dragging: boolean }>`
+const DropZone = styled.button<{ $dragging: boolean }>`
+  width: 100%;
   border: 2px dashed
     ${({ theme, $dragging }) => ($dragging ? theme.colors.primary : theme.colors.border)};
   border-radius: ${({ theme }) => theme.radii.md};
   padding: ${({ theme }) => theme.spacing.lg};
   background-color: ${({ theme, $dragging }) =>
     $dragging ? theme.colors.accentSoft : theme.colors.surfaceElevated};
+  color: ${({ theme }) => theme.colors.textPrimary};
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -67,6 +95,15 @@ const DropZone = styled.div<{ $dragging: boolean }>`
   gap: 8px;
   cursor: pointer;
   transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  strong {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const HiddenInput = styled.input`
@@ -86,21 +123,31 @@ const PreviewBox = styled.div`
 
 const PreviewHeader = styled.div`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   color: ${({ theme }) => theme.colors.income};
   font-weight: 600;
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
 `;
 
 const ErrorBox = styled.div`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 10px 12px;
   border-radius: ${({ theme }) => theme.radii.sm};
   background-color: ${({ theme }) => theme.colors.expenseSoft};
   color: ${({ theme }) => theme.colors.expense};
   font-size: 0.875rem;
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
 `;
 
 const WarningBox = styled.div`
@@ -113,6 +160,7 @@ const WarningBox = styled.div`
   color: ${({ theme }) => theme.colors.warning};
   font-size: 0.875rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 `;
 
 const PreviewCounts = styled.div`
@@ -120,6 +168,18 @@ const PreviewCounts = styled.div`
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px 12px;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.xs} {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const PreviewActionWrap = styled.div`
+  ${({ theme }) => theme.media.mobile} {
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const SUPPORTED_VERSIONS = new Set(['1.0', '2.0']);
@@ -245,7 +305,7 @@ export function JsonExportImportCard({
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+  const handleDrop = (event: DragEvent<HTMLButtonElement>) => {
     event.preventDefault();
     setDragging(false);
     const file = event.dataTransfer.files?.[0];
@@ -309,18 +369,17 @@ export function JsonExportImportCard({
             snapshots patrimoniais e preferências.
           </Description>
           <div>
-            <a href={backupApi.getExportUrl()} download>
-              <Button variant="secondary">
-                <Download size={16} />
-                Exportar JSON Completo
-              </Button>
-            </a>
+            <ExportLinkButton href={backupApi.getExportUrl()} download>
+              <Download size={16} />
+              Exportar JSON Completo
+            </ExportLinkButton>
           </div>
         </SectionBox>
 
         <SectionBox>
           <SectionTitle>Importar Dados (JSON)</SectionTitle>
           <DropZone
+            type="button"
             $dragging={dragging}
             onClick={() => fileInputRef.current?.click()}
             onDragOver={(e) => {
@@ -334,19 +393,19 @@ export function JsonExportImportCard({
             <strong>
               {selectedFileName
                 ? selectedFileName
-                : 'Arraste um arquivo .json aqui ou clique para selecionar'}
+                : 'Toque para selecionar ou arraste um arquivo .json'}
             </strong>
             <Description>
               Suporta arquivos Aureon JSON v1.0 e v2.0. Apenas os dados da sua conta serão
               substituídos.
             </Description>
-            <HiddenInput
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              onChange={handleFileInput}
-            />
           </DropZone>
+          <HiddenInput
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleFileInput}
+          />
 
           {parseError && (
             <ErrorBox>
@@ -385,7 +444,7 @@ export function JsonExportImportCard({
                   <span>Snapshots: {preview.counts.patrimonialSnapshots}</span>
                 )}
               </PreviewCounts>
-              <div>
+              <PreviewActionWrap>
                 <Button
                   type="button"
                   variant="danger"
@@ -395,7 +454,7 @@ export function JsonExportImportCard({
                   <Upload size={16} />
                   {isImporting ? 'Importando...' : 'Substituir Dados com este JSON'}
                 </Button>
-              </div>
+              </PreviewActionWrap>
             </PreviewBox>
           )}
         </SectionBox>
@@ -436,7 +495,6 @@ export function JsonExportImportCard({
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="Sua senha atual"
-                  autoFocus
                 />
               </Field>
 

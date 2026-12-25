@@ -23,6 +23,11 @@ const Group = styled.div`
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.sm};
   padding: 3px;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: flex;
+    width: 100%;
+  }
 `;
 
 const FilterButton = styled.button<{ $active: boolean }>`
@@ -36,8 +41,15 @@ const FilterButton = styled.button<{ $active: boolean }>`
   background-color: ${({ theme, $active }) => ($active ? theme.colors.primary : 'transparent')};
   color: ${({ theme, $active }) => ($active ? '#FFFFFF' : theme.colors.textSecondary)};
 
+  ${({ theme }) => theme.media.mobile} {
+    flex: 1;
+    min-height: 38px;
+    padding: 6px 8px;
+    font-size: 0.8125rem;
+  }
+
   &:hover {
-    color: ${({ theme }) => theme.colors.textPrimary};
+    color: ${({ theme, $active }) => ($active ? '#FFFFFF' : theme.colors.textPrimary)};
   }
 `;
 

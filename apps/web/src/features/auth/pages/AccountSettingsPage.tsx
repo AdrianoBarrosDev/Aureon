@@ -21,6 +21,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const TopBar = styled.div`
@@ -38,16 +42,24 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 12px 16px;
   border-radius: ${({ theme }) => theme.radii.md};
@@ -59,6 +71,11 @@ const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   border: 1px solid
     ${({ theme, $variant }) =>
       $variant === 'success' ? theme.colors.income : theme.colors.expense};
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
 `;
 
 const FormBlock = styled.form`
@@ -93,6 +110,12 @@ const Badge = styled.span<{ $accent?: boolean }>`
 const ActionsRow = styled.div`
   display: flex;
   justify-content: flex-end;
+
+  ${({ theme }) => theme.media.mobile} {
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const HintText = styled.p`

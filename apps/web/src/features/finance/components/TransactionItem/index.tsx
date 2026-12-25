@@ -25,6 +25,8 @@ const Row = styled.div`
   ${({ theme }) => theme.media.mobile} {
     flex-direction: column;
     align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
   }
 `;
 
@@ -33,18 +35,23 @@ const Left = styled.div`
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+  }
 `;
 
 const TitleLine = styled.div`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   flex-wrap: wrap;
 `;
 
 const Description = styled.span`
   font-weight: 600;
   color: ${({ theme }) => theme.colors.textPrimary};
+  overflow-wrap: anywhere;
 `;
 
 const Badge = styled.span<{ $bg: string; $color: string }>`
@@ -55,6 +62,7 @@ const Badge = styled.span<{ $bg: string; $color: string }>`
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 500;
+  max-width: 100%;
   background-color: ${({ $bg }) => $bg};
   color: ${({ $color }) => $color};
 `;
@@ -62,9 +70,11 @@ const Badge = styled.span<{ $bg: string; $color: string }>`
 const MetaLine = styled.div`
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+  overflow-wrap: anywhere;
 `;
 
 const Right = styled.div`
@@ -104,12 +114,13 @@ const ActionBtn = styled.button<{ $danger?: boolean }>`
   cursor: pointer;
   transition: all 0.15s ease;
 
-  ${({ theme }) => theme.media.mobile} {
+  ${({ theme }) => theme.media.tabletDown} {
     min-width: 44px;
     min-height: 44px;
   }
 
-  &:hover {
+  &:hover,
+  &:active {
     background-color: ${({ theme }) => theme.colors.surface};
     color: ${({ theme, $danger }) =>
       $danger ? theme.colors.expense : theme.colors.textPrimary};

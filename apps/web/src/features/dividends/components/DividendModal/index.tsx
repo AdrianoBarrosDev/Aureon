@@ -35,6 +35,8 @@ const PreviewBox = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   padding: 10px 12px;
   border-radius: ${({ theme }) => theme.radii.sm};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
@@ -190,7 +192,14 @@ export function DividendModal({
   };
 
   return (
-    <ModalBackdrop onClick={onClose}>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingDividend ? 'Editar Provento' : 'Cadastrar Provento'}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
       <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <ModalTitle>{editingDividend ? 'Editar Provento' : 'Cadastrar Provento'}</ModalTitle>

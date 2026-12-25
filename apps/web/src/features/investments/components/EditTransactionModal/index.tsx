@@ -3,6 +3,19 @@ import { X } from 'lucide-react';
 import styled from 'styled-components';
 import { Button } from '../../../../components/common/Button';
 import {
+  CloseButton,
+  ErrorText,
+  Field,
+  Form,
+  Input,
+  Label,
+  ModalBackdrop,
+  ModalCard,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+} from '../../../finance/components/modal-styles';
+import {
   formatCentsToBRL,
   formatCentsToBrlInput,
   parseBrlInputToCents,
@@ -17,96 +30,12 @@ export interface EditTransactionModalProps {
   onSubmit: (id: string, payload: { transaction_date: string; fees_cents: number }) => Promise<void>;
 }
 
-const Backdrop = styled.div`
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background-color: rgba(2, 6, 23, 0.72);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: ${({ theme }) => theme.spacing.md};
-`;
-
-const ModalCard = styled.div`
-  width: 100%;
-  max-width: 440px;
-  background-color: ${({ theme }) => theme.colors.surface};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => theme.spacing.lg};
-  box-shadow: ${({ theme }) => theme.shadows.card};
-`;
-
-const Header = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: ${({ theme }) => theme.spacing.md};
-`;
-
-const Title = styled.h2`
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: ${({ theme }) => theme.colors.textPrimary};
-`;
-
-const CloseBtn = styled.button`
-  background: transparent;
-  border: none;
-  color: ${({ theme }) => theme.colors.textSecondary};
-  cursor: pointer;
-  padding: 4px;
-  display: inline-flex;
-  align-items: center;
-`;
-
-const Form = styled.form`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.md};
-`;
-
-const Field = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-`;
-
-const Label = styled.label`
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: ${({ theme }) => theme.colors.textSecondary};
-`;
-
-const Input = styled.input`
-  height: 40px;
-  padding: 0 12px;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background-color: ${({ theme }) => theme.colors.surfaceElevated};
-  color: ${({ theme }) => theme.colors.textPrimary};
-  font-size: 0.9375rem;
-`;
-
 const InfoRow = styled.div`
   font-size: 0.875rem;
   color: ${({ theme }) => theme.colors.textSecondary};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   padding: 10px 12px;
   border-radius: ${({ theme }) => theme.radii.sm};
-`;
-
-const ErrorText = styled.p`
-  font-size: 0.8125rem;
-  color: ${({ theme }) => theme.colors.expense};
-`;
-
-const Footer = styled.div`
-  display: flex;
-  justify-content: flex-end;
-  gap: ${({ theme }) => theme.spacing.sm};
-  margin-top: ${({ theme }) => theme.spacing.sm};
 `;
 
 export function EditTransactionModal({
@@ -126,6 +55,17 @@ export function EditTransactionModal({
     setFees(formatCentsToBrlInput(transaction.fees_cents));
     setError(null);
   }, [isOpen, transaction]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen || !transaction) return null;
 
@@ -150,14 +90,21 @@ export function EditTransactionModal({
   };
 
   return (
-    <Backdrop role="dialog" aria-modal="true" aria-label="Editar operação">
-      <ModalCard>
-        <Header>
-          <Title>Editar Operação — {transaction.ticker}</Title>
-          <CloseBtn type="button" onClick={onClose} aria-label="Fechar">
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label="Editar operação"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
+      <ModalCard onClick={(e) => e.stopPropagation()}>
+        <ModalHeader>
+          <ModalTitle>Editar Operação — {transaction.ticker}</ModalTitle>
+          <CloseButton type="button" onClick={onClose} disabled={isSubmitting} aria-label="Fechar">
             <X size={20} />
-          </CloseBtn>
-        </Header>
+          </CloseButton>
+        </ModalHeader>
 
         <Form onSubmit={handleSubmit}>
           <InfoRow>
@@ -182,6 +129,7 @@ export function EditTransactionModal({
             <Input
               id="edit-tx-fees"
               type="text"
+              inputMode="decimal"
               value={fees}
               onChange={(e) => setFees(e.target.value)}
               placeholder="0,00"
@@ -190,16 +138,16 @@ export function EditTransactionModal({
 
           {error && <ErrorText>{error}</ErrorText>}
 
-          <Footer>
+          <ModalFooter>
             <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
               Cancelar
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? 'Salvando...' : 'Salvar'}
             </Button>
-          </Footer>
+          </ModalFooter>
         </Form>
       </ModalCard>
-    </Backdrop>
+    </ModalBackdrop>
   );
 }

@@ -21,19 +21,29 @@ const CardBox = styled.div`
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 12px;
+    gap: 6px;
+  }
 `;
 
 const TopRow = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 `;
 
 const Title = styled.span`
   font-size: 0.875rem;
   font-weight: 500;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
 `;
 
 const IconBadge = styled.span<{ $tone: KpiTone }>`
@@ -44,6 +54,12 @@ const IconBadge = styled.span<{ $tone: KpiTone }>`
   height: 34px;
   border-radius: ${({ theme }) => theme.radii.sm};
   flex-shrink: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 28px;
+    height: 28px;
+  }
+
   background-color: ${({ theme, $tone }) => {
     switch ($tone) {
       case 'income':
@@ -77,9 +93,10 @@ const IconBadge = styled.span<{ $tone: KpiTone }>`
 `;
 
 const ValueText = styled.div<{ $tone: KpiTone }>`
-  font-size: 1.375rem;
+  font-size: clamp(1rem, 4vw, 1.375rem);
   font-weight: 700;
   letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme, $tone }) => {
     if ($tone === 'income') return theme.colors.income;
     if ($tone === 'expense') return theme.colors.expense;
@@ -96,9 +113,14 @@ const SubText = styled.div`
   justify-content: space-between;
   width: 100%;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px 6px;
   font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textMuted};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
 `;
 
 export function KpiCard({

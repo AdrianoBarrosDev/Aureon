@@ -35,9 +35,14 @@ const FiltersBar = styled.div`
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.sm};
   align-items: center;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 `;
 
-const Select = styled.select`
+const Select = styled.select<{ $fullMobile?: boolean }>`
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.sm};
@@ -45,6 +50,18 @@ const Select = styled.select`
   padding: 8px 12px;
   font-size: 0.875rem;
   min-width: 140px;
+  max-width: 100%;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+
+  ${({ theme }) => theme.media.mobile} {
+    min-width: 0;
+    width: 100%;
+    ${({ $fullMobile }) => ($fullMobile ? 'grid-column: 1 / -1;' : '')}
+  }
 
   &:focus {
     outline: none;
@@ -56,11 +73,17 @@ const SearchBox = styled.div`
   position: relative;
   flex: 1;
   min-width: 220px;
+
+  ${({ theme }) => theme.media.mobile} {
+    min-width: 0;
+    width: 100%;
+    grid-column: 1 / -1;
+  }
 `;
 
 const SearchIcon = styled(Search)`
   position: absolute;
-  left: 10px;
+  left: 12px;
   top: 50%;
   transform: translateY(-50%);
   color: ${({ theme }) => theme.colors.textMuted};
@@ -69,12 +92,18 @@ const SearchIcon = styled(Search)`
 
 const SearchInput = styled.input`
   width: 100%;
+  min-width: 0;
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.sm};
   color: ${({ theme }) => theme.colors.textPrimary};
-  padding: 8px 12px 8px 34px;
+  padding: 8px 12px 8px 36px;
   font-size: 0.875rem;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    font-size: 1rem;
+  }
 
   &::placeholder {
     color: ${({ theme }) => theme.colors.textMuted};
@@ -136,6 +165,7 @@ export function TransactionFilters({
       </Select>
 
       <Select
+        $fullMobile
         aria-label="Filtrar por categoria"
         value={categoryId}
         onChange={(e) => onCategoryChange(e.target.value)}

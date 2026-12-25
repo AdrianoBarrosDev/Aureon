@@ -1,71 +1,76 @@
 import { useEffect, useState } from 'react';
-import styled from 'styled-components';
 import { X } from 'lucide-react';
+import styled from 'styled-components';
 import { Button } from '../../../components/common/Button';
+import {
+  CloseButton,
+  ErrorText,
+  Field,
+  Form,
+  Input,
+  Label,
+  ModalBackdrop,
+  ModalCard,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+} from '../../finance/components/modal-styles';
 import { formatCentsToBRL } from '../schemas/investment-form.schema';
 import type { FixedIncomeItem } from '../types';
 
-const Backdrop = styled.div`
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 16px;
-`;
-
-const Dialog = styled.div`
-  width: 100%;
-  max-width: 440px;
-  background: ${({ theme }) => theme.colors.surface};
+const SummaryBox = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
-`;
 
-const Header = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-  h3 {
-    margin: 0;
-    font-size: 1.125rem;
-    font-weight: 700;
+  ${({ theme }) => theme.media.xs} {
+    grid-template-columns: 1fr;
   }
 `;
 
-const CloseBtn = styled.button`
-  background: transparent;
-  border: none;
-  color: inherit;
-  cursor: pointer;
-  padding: 4px;
-  display: flex;
-  align-items: center;
-`;
-
-const FieldLabel = styled.label`
+const SummaryCell = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
+  min-width: 0;
+`;
+
+const SummaryLabel = styled.span`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
+const SummaryValue = styled.strong<{ $income?: boolean }>`
+  font-size: 0.9375rem;
+  color: ${({ theme, $income }) => ($income ? theme.colors.income : theme.colors.textPrimary)};
+  overflow-wrap: anywhere;
+`;
+
+const HintText = styled.small`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const TotalBox = styled.div`
+  padding: 12px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background-color: ${({ theme }) => theme.colors.incomeSoft};
+  border: 1px solid ${({ theme }) => theme.colors.income};
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 0.875rem;
-  font-weight: 500;
-  input {
-    padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid ${({ theme }) => theme.colors.border};
-    background: ${({ theme }) => theme.colors.surfaceElevated};
-    color: ${({ theme }) => theme.colors.textPrimary};
-    font-size: 0.9375rem;
-  }
-  small {
-    font-size: 0.75rem;
-    opacity: 0.7;
-    font-weight: 400;
+  color: ${({ theme }) => theme.colors.textPrimary};
+
+  strong {
+    font-size: 1.0625rem;
+    color: ${({ theme }) => theme.colors.income};
   }
 `;
 
@@ -96,6 +101,17 @@ export function RedeemFixedIncomeModal({
     }
   }, [item]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
+
   if (!isOpen || !item) return null;
 
   const parsedYieldCents = Math.round(
@@ -119,85 +135,74 @@ export function RedeemFixedIncomeModal({
   };
 
   return (
-    <Backdrop role="dialog" aria-modal="true" onClick={onClose}>
-      <Dialog onClick={(e) => e.stopPropagation()}>
-        <Header>
-          <h3>Resgatar {item.name}</h3>
-          <CloseBtn type="button" onClick={onClose} aria-label="Fechar">
-            <X size={18} />
-          </CloseBtn>
-        </Header>
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '0.75rem',
-            padding: '0.75rem',
-            borderRadius: '8px',
-            background: 'rgba(255,255,255,0.03)',
-            border: '1px solid rgba(255,255,255,0.08)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>Valor Aplicado</div>
-            <strong>{formatCentsToBRL(item.principal_cents)}</strong>
-          </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', opacity: 0.7 }}>Rendimento Estimado</div>
-            <strong style={{ color: '#16A34A' }}>+{formatCentsToBRL(item.yield_cents)}</strong>
-          </div>
-        </div>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Resgatar ${item.name}`}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
+      <ModalCard onClick={(e) => e.stopPropagation()}>
+        <ModalHeader>
+          <ModalTitle>Resgatar {item.name}</ModalTitle>
+          <CloseButton type="button" onClick={onClose} disabled={isSubmitting} aria-label="Fechar">
+            <X size={20} />
+          </CloseButton>
+        </ModalHeader>
 
-        <FieldLabel>
-          Rendimento Real (R$)
-          <input
-            value={yieldReais}
-            onChange={(e) => setYieldReais(e.target.value)}
-            placeholder="0,00"
-          />
-          <small>Ajuste o rendimento caso haja diferença pela variação da Selic/CDI</small>
-        </FieldLabel>
+        <Form onSubmit={handleSubmit}>
+          <SummaryBox>
+            <SummaryCell>
+              <SummaryLabel>Valor Aplicado</SummaryLabel>
+              <SummaryValue>{formatCentsToBRL(item.principal_cents)}</SummaryValue>
+            </SummaryCell>
+            <SummaryCell>
+              <SummaryLabel>Rendimento Estimado</SummaryLabel>
+              <SummaryValue $income>+{formatCentsToBRL(item.yield_cents)}</SummaryValue>
+            </SummaryCell>
+          </SummaryBox>
 
-        <FieldLabel>
-          Data do Resgate
-          <input
-            type="date"
-            value={redeemDate}
-            onChange={(e) => setRedeemDate(e.target.value)}
-            required
-          />
-        </FieldLabel>
+          <Field>
+            <Label htmlFor="redeem-yield">Rendimento Real (R$)</Label>
+            <Input
+              id="redeem-yield"
+              inputMode="decimal"
+              value={yieldReais}
+              onChange={(e) => setYieldReais(e.target.value)}
+              placeholder="0,00"
+            />
+            <HintText>Ajuste o rendimento caso haja diferença pela variação da Selic/CDI</HintText>
+          </Field>
 
-        <div
-          style={{
-            padding: '0.75rem',
-            borderRadius: '8px',
-            background: 'rgba(22, 163, 74, 0.1)',
-            border: '1px solid rgba(22, 163, 74, 0.3)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <span style={{ fontSize: '0.875rem' }}>Total a receber no Caixa:</span>
-          <strong style={{ fontSize: '1.125rem', color: '#16A34A' }}>
-            {formatCentsToBRL(totalCents)}
-          </strong>
-        </div>
+          <Field>
+            <Label htmlFor="redeem-date">Data do Resgate</Label>
+            <Input
+              id="redeem-date"
+              type="date"
+              value={redeemDate}
+              onChange={(e) => setRedeemDate(e.target.value)}
+              required
+            />
+          </Field>
 
-        {error && <div style={{ color: '#EF4444', fontSize: '0.875rem' }}>{error}</div>}
+          <TotalBox>
+            <span>Total a receber no Caixa:</span>
+            <strong>{formatCentsToBRL(totalCents)}</strong>
+          </TotalBox>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-          <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Resgatando...' : 'Confirmar Resgate'}
-          </Button>
-        </div>
-      </form>
-      </Dialog>
-    </Backdrop>
+          {error && <ErrorText>{error}</ErrorText>}
+
+          <ModalFooter>
+            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Resgatando...' : 'Confirmar Resgate'}
+            </Button>
+          </ModalFooter>
+        </Form>
+      </ModalCard>
+    </ModalBackdrop>
   );
 }

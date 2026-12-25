@@ -2,6 +2,21 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import styled from 'styled-components';
 import { Button } from '../../../../components/common/Button';
+import {
+  CloseButton,
+  ErrorText,
+  Field,
+  Form,
+  Input,
+  Label,
+  ModalBackdrop,
+  ModalCard,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  RowFields,
+  Select,
+} from '../../../finance/components/modal-styles';
 import { parseBrlInputToCents } from '../../schemas/investment-form.schema';
 import type {
   CreateFixedIncomePayload,
@@ -16,123 +31,27 @@ export interface FixedIncomeModalProps {
   onSubmit: (payload: CreateFixedIncomePayload) => Promise<void>;
 }
 
-const Backdrop = styled.div`
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background-color: rgba(2, 6, 23, 0.72);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: ${({ theme }) => theme.spacing.md};
-`;
-
-const ModalCard = styled.div`
-  width: 100%;
+const WideModalCard = styled(ModalCard)`
   max-width: 520px;
-  background-color: ${({ theme }) => theme.colors.surface};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => theme.spacing.lg};
-  box-shadow: ${({ theme }) => theme.shadows.card};
-  max-height: 90vh;
-  overflow-y: auto;
-`;
-
-const Header = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: ${({ theme }) => theme.spacing.md};
-`;
-
-const Title = styled.h2`
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: ${({ theme }) => theme.colors.textPrimary};
-`;
-
-const CloseBtn = styled.button`
-  background: transparent;
-  border: none;
-  color: ${({ theme }) => theme.colors.textSecondary};
-  cursor: pointer;
-  padding: 4px;
-  display: inline-flex;
-  align-items: center;
-`;
-
-const Form = styled.form`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.md};
-`;
-
-const Row = styled.div`
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: ${({ theme }) => theme.spacing.md};
 
   ${({ theme }) => theme.media.mobile} {
-    grid-template-columns: 1fr;
+    max-width: 100%;
   }
-`;
-
-const Field = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-`;
-
-const Label = styled.label`
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: ${({ theme }) => theme.colors.textSecondary};
-`;
-
-const Input = styled.input`
-  height: 40px;
-  padding: 0 12px;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background-color: ${({ theme }) => theme.colors.surfaceElevated};
-  color: ${({ theme }) => theme.colors.textPrimary};
-  font-size: 0.9375rem;
-`;
-
-const Select = styled.select`
-  height: 40px;
-  padding: 0 12px;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background-color: ${({ theme }) => theme.colors.surfaceElevated};
-  color: ${({ theme }) => theme.colors.textPrimary};
-  font-size: 0.9375rem;
-`;
-
-const ErrorText = styled.p`
-  font-size: 0.8125rem;
-  color: ${({ theme }) => theme.colors.expense};
-`;
-
-const Footer = styled.div`
-  display: flex;
-  justify-content: flex-end;
-  gap: ${({ theme }) => theme.spacing.sm};
-  margin-top: ${({ theme }) => theme.spacing.sm};
 `;
 
 const CheckboxRow = styled.label`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 44px;
   font-size: 0.875rem;
   color: ${({ theme }) => theme.colors.textSecondary};
   cursor: pointer;
 
   input {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
     accent-color: ${({ theme }) => theme.colors.primary};
     cursor: pointer;
   }
@@ -169,6 +88,17 @@ export function FixedIncomeModal({
     setRecordCashTransaction(true);
     setError(null);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -213,14 +143,26 @@ export function FixedIncomeModal({
   };
 
   return (
-    <Backdrop role="dialog" aria-modal="true" aria-label="Novo investimento de Renda Fixa">
-      <ModalCard>
-        <Header>
-          <Title>Novo Investimento (Renda Fixa)</Title>
-          <CloseBtn type="button" onClick={onClose} aria-label="Fechar">
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label="Novo investimento de Renda Fixa"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
+      <WideModalCard onClick={(e) => e.stopPropagation()}>
+        <ModalHeader>
+          <ModalTitle>Novo Investimento (Renda Fixa)</ModalTitle>
+          <CloseButton
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Fechar"
+          >
             <X size={20} />
-          </CloseBtn>
-        </Header>
+          </CloseButton>
+        </ModalHeader>
 
         <Form onSubmit={handleSubmit}>
           <Field>
@@ -235,7 +177,7 @@ export function FixedIncomeModal({
             />
           </Field>
 
-          <Row>
+          <RowFields>
             <Field>
               <Label htmlFor="fi-type">Produto</Label>
               <Select
@@ -260,9 +202,9 @@ export function FixedIncomeModal({
                 placeholder="Ex: Banco Inter"
               />
             </Field>
-          </Row>
+          </RowFields>
 
-          <Row>
+          <RowFields>
             <Field>
               <Label htmlFor="fi-indexer">Indexador</Label>
               <Select
@@ -282,20 +224,22 @@ export function FixedIncomeModal({
               <Input
                 id="fi-rate"
                 type="text"
+                inputMode="decimal"
                 value={rateValue}
                 onChange={(e) => setRateValue(e.target.value)}
                 placeholder={indexer === 'cdi' ? '100' : '12,5'}
                 required
               />
             </Field>
-          </Row>
+          </RowFields>
 
-          <Row>
+          <RowFields>
             <Field>
               <Label htmlFor="fi-principal">Valor Aplicado (R$)</Label>
               <Input
                 id="fi-principal"
                 type="text"
+                inputMode="decimal"
                 value={principal}
                 onChange={(e) => setPrincipal(e.target.value)}
                 placeholder="1.000,00"
@@ -313,7 +257,7 @@ export function FixedIncomeModal({
                 required
               />
             </Field>
-          </Row>
+          </RowFields>
 
           <Field>
             <Label htmlFor="fi-maturity">Vencimento (opcional)</Label>
@@ -336,16 +280,16 @@ export function FixedIncomeModal({
 
           {error && <ErrorText>{error}</ErrorText>}
 
-          <Footer>
+          <ModalFooter>
             <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
               Cancelar
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? 'Salvando...' : 'Salvar Investimento'}
             </Button>
-          </Footer>
+          </ModalFooter>
         </Form>
-      </ModalCard>
-    </Backdrop>
+      </WideModalCard>
+    </ModalBackdrop>
   );
 }

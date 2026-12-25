@@ -13,6 +13,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const Header = styled.header`
@@ -25,16 +29,24 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 12px 16px;
   border-radius: ${({ theme }) => theme.radii.md};
@@ -46,12 +58,21 @@ const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   border: 1px solid
     ${({ theme, $variant }) =>
       $variant === 'success' ? theme.colors.income : theme.colors.expense};
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
 `;
 
 const ShortcutsGrid = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const SettingsRow = styled.div`
@@ -60,6 +81,12 @@ const SettingsRow = styled.div`
   justify-content: space-between;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const SettingsHint = styled.p`

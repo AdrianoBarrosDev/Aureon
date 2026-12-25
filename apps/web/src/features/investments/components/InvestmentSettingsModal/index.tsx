@@ -2,6 +2,19 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import styled from 'styled-components';
 import { Button } from '../../../../components/common/Button';
+import {
+  CloseButton,
+  ErrorText,
+  Field,
+  Form,
+  Input,
+  Label,
+  ModalBackdrop,
+  ModalCard,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+} from '../../../finance/components/modal-styles';
 
 export interface InvestmentSettingsModalProps {
   isOpen: boolean;
@@ -11,93 +24,9 @@ export interface InvestmentSettingsModalProps {
   onSubmit: (payload: { cdi_annual_rate: number }) => Promise<void>;
 }
 
-const Backdrop = styled.div`
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background-color: rgba(2, 6, 23, 0.72);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: ${({ theme }) => theme.spacing.md};
-`;
-
-const ModalCard = styled.div`
-  width: 100%;
-  max-width: 420px;
-  background-color: ${({ theme }) => theme.colors.surface};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => theme.spacing.lg};
-  box-shadow: ${({ theme }) => theme.shadows.card};
-`;
-
-const Header = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: ${({ theme }) => theme.spacing.md};
-`;
-
-const Title = styled.h2`
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: ${({ theme }) => theme.colors.textPrimary};
-`;
-
-const CloseBtn = styled.button`
-  background: transparent;
-  border: none;
-  color: ${({ theme }) => theme.colors.textSecondary};
-  cursor: pointer;
-  padding: 4px;
-  display: inline-flex;
-  align-items: center;
-`;
-
-const Form = styled.form`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.md};
-`;
-
-const Field = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-`;
-
-const Label = styled.label`
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: ${({ theme }) => theme.colors.textSecondary};
-`;
-
 const Hint = styled.span`
   font-size: 0.75rem;
   color: ${({ theme }) => theme.colors.textMuted};
-`;
-
-const Input = styled.input`
-  height: 40px;
-  padding: 0 12px;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background-color: ${({ theme }) => theme.colors.surfaceElevated};
-  color: ${({ theme }) => theme.colors.textPrimary};
-  font-size: 0.9375rem;
-`;
-
-const ErrorText = styled.p`
-  font-size: 0.8125rem;
-  color: ${({ theme }) => theme.colors.expense};
-`;
-
-const Footer = styled.div`
-  display: flex;
-  justify-content: flex-end;
-  gap: ${({ theme }) => theme.spacing.sm};
-  margin-top: ${({ theme }) => theme.spacing.sm};
 `;
 
 export function InvestmentSettingsModal({
@@ -115,6 +44,17 @@ export function InvestmentSettingsModal({
     setCdiInput(String(cdiAnnualRate).replace('.', ','));
     setError(null);
   }, [isOpen, cdiAnnualRate]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -136,14 +76,21 @@ export function InvestmentSettingsModal({
   };
 
   return (
-    <Backdrop role="dialog" aria-modal="true" aria-label="Configurações de Investimentos">
-      <ModalCard>
-        <Header>
-          <Title>Configurações de Investimentos</Title>
-          <CloseBtn type="button" onClick={onClose} aria-label="Fechar">
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label="Configurações de Investimentos"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
+      <ModalCard onClick={(e) => e.stopPropagation()}>
+        <ModalHeader>
+          <ModalTitle>Configurações de Investimentos</ModalTitle>
+          <CloseButton type="button" onClick={onClose} disabled={isSubmitting} aria-label="Fechar">
             <X size={20} />
-          </CloseBtn>
-        </Header>
+          </CloseButton>
+        </ModalHeader>
 
         <Form onSubmit={handleSubmit}>
           <Field>
@@ -151,6 +98,7 @@ export function InvestmentSettingsModal({
             <Input
               id="cdi-rate-input"
               type="text"
+              inputMode="decimal"
               value={cdiInput}
               onChange={(e) => setCdiInput(e.target.value)}
               placeholder="14,15"
@@ -164,16 +112,16 @@ export function InvestmentSettingsModal({
 
           {error && <ErrorText>{error}</ErrorText>}
 
-          <Footer>
+          <ModalFooter>
             <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
               Cancelar
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? 'Salvando...' : 'Salvar'}
             </Button>
-          </Footer>
+          </ModalFooter>
         </Form>
       </ModalCard>
-    </Backdrop>
+    </ModalBackdrop>
   );
 }

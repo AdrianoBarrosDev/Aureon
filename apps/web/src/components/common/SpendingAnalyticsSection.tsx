@@ -16,6 +16,7 @@ import {
 import { Card } from './Card';
 import { EmptyState } from './EmptyState';
 import { LoadingState } from './LoadingState';
+import { formatCompactBRL, useIsMobile } from '../../hooks/useIsMobile';
 
 export type SpendingAnalyticsMode = 'month' | 'year';
 
@@ -66,11 +67,11 @@ export interface SpendingAnalyticsSectionProps {
 
 const AnalyticsGrid = styled.div`
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 16px;
   width: 100%;
 
-  @media (max-width: 1024px) {
+  ${({ theme }) => theme.media.tabletDown} {
     grid-template-columns: 1fr;
   }
 `;
@@ -96,6 +97,10 @@ const FilterControls = styled.div`
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+  }
 `;
 
 const FilterGroup = styled.div`
@@ -105,6 +110,11 @@ const FilterGroup = styled.div`
   border-radius: 10px;
   background: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
+
+  ${({ theme }) => theme.media.mobile} {
+    flex: 1 1 100%;
+    display: flex;
+  }
 `;
 
 const FilterButton = styled.button<{ $active: boolean }>`
@@ -117,6 +127,12 @@ const FilterButton = styled.button<{ $active: boolean }>`
   transition: all 0.15s ease;
   background: ${({ $active, theme }) => ($active ? theme.colors.primary : 'transparent')};
   color: ${({ $active, theme }) => ($active ? theme.colors.onPrimary : theme.colors.textSecondary)};
+
+  ${({ theme }) => theme.media.mobile} {
+    flex: 1;
+    min-height: 40px;
+    font-size: 0.875rem;
+  }
 
   &:hover {
     color: ${({ $active, theme }) => ($active ? theme.colors.onPrimary : theme.colors.textPrimary)};
@@ -132,6 +148,17 @@ const FilterSelect = styled.select`
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    font-size: 1rem;
+    padding: 8px 12px;
+  }
+
+  ${({ theme }) => theme.media.mobile} {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
 
   &:focus {
     outline: none;
@@ -332,6 +359,7 @@ export function SpendingAnalyticsSection({
   emptyMonthlyDescription = 'Não há despesas registradas no período selecionado.',
   emptyCategoryDescription = 'Nenhuma despesa encontrada para agrupar.',
 }: SpendingAnalyticsSectionProps) {
+  const isMobile = useIsMobile();
   const currentYear = new Date().getFullYear();
 
   const years = useMemo(
@@ -421,14 +449,28 @@ export function SpendingAnalyticsSection({
         ) : !hasMonthlyData ? (
           <EmptyState title="Sem gastos no período" description={emptyMonthlyDescription} />
         ) : (
-          <div style={{ width: '100%', height: 280 }}>
+          <div style={{ width: '100%', height: isMobile ? 250 : 280 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <BarChart
+                data={monthlyData}
+                margin={
+                  isMobile
+                    ? { top: 8, right: 6, left: -6, bottom: 0 }
+                    : { top: 8, right: 8, left: 0, bottom: 0 }
+                }
+              >
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.25)" />
-                <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: isMobile ? 11 : 12 }}
+                  minTickGap={isMobile ? 18 : 8}
+                />
                 <YAxis
-                  tick={{ fontSize: 12 }}
-                  tickFormatter={(v: number) => `R$ ${v.toLocaleString('pt-BR')}`}
+                  tick={{ fontSize: isMobile ? 11 : 12 }}
+                  width={isMobile ? 56 : 74}
+                  tickFormatter={(v: number) =>
+                    isMobile ? formatCompactBRL(v) : `R$ ${v.toLocaleString('pt-BR')}`
+                  }
                 />
                 <Tooltip
                   content={<MonthlyCustomTooltip />}

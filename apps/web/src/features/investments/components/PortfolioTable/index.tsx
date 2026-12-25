@@ -37,6 +37,7 @@ const DesktopWrapper = styled.div`
 
 const Table = styled.table`
   width: 100%;
+  min-width: 740px;
   border-collapse: collapse;
   font-size: 0.9rem;
 `;
@@ -76,34 +77,42 @@ const Tr = styled.tr`
   }
 `;
 
-const Td = styled.td<{ $align?: 'left' | 'right' }>`
+const Td = styled.td<{ $align?: 'left' | 'right'; $nowrap?: boolean }>`
   text-align: ${({ $align }) => $align ?? 'left'};
   padding: 12px 10px;
   color: ${({ theme }) => theme.colors.textPrimary};
   vertical-align: middle;
+  white-space: ${({ $nowrap }) => ($nowrap ? 'nowrap' : 'normal')};
 `;
 
 const AssetCell = styled.div`
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  flex: 1;
 `;
 
 const TickerRow = styled.div`
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   font-weight: 700;
 `;
 
 const AssetName = styled.span`
   font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 `;
 
 const PnlText = styled.div<{ $positive: boolean }>`
   color: ${({ theme, $positive }) => ($positive ? theme.colors.income : theme.colors.expense)};
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 `;
 
 const PnlSub = styled.div`
@@ -121,8 +130,8 @@ const IconAction = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   border-radius: ${({ theme }) => theme.radii.sm};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
@@ -146,11 +155,45 @@ const MobileList = styled.div`
   }
 `;
 
+const MobileSortBar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+`;
+
+const MobileSortSelect = styled.select`
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  color: ${({ theme }) => theme.colors.textPrimary};
+  font-size: 1rem;
+  font-weight: 500;
+`;
+
+const MobileSortDirBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  color: ${({ theme }) => theme.colors.textPrimary};
+  cursor: pointer;
+  flex-shrink: 0;
+`;
+
 const MobileCard = styled.div`
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.md};
-  padding: ${({ theme }) => theme.spacing.md};
+  padding: 12px 14px;
 `;
 
 const MobileCardHeader = styled.button`
@@ -159,6 +202,7 @@ const MobileCardHeader = styled.button`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   background: transparent;
   border: none;
   color: inherit;
@@ -172,6 +216,12 @@ const MobileCardRight = styled.div`
   align-items: center;
   gap: 8px;
   text-align: right;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+
+  svg {
+    flex-shrink: 0;
+  }
 `;
 
 const MobileDetails = styled.div`
@@ -187,18 +237,27 @@ const MobileDetails = styled.div`
 const MobileDetailRow = styled.div`
   display: flex;
   justify-content: space-between;
+  gap: 10px;
   color: ${({ theme }) => theme.colors.textSecondary};
 
   strong {
     color: ${({ theme }) => theme.colors.textPrimary};
+    text-align: right;
   }
 `;
 
 const MobileActions = styled.div`
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin-top: 6px;
+
+  & > button {
+    width: 100%;
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: 0.8125rem;
+  }
 `;
 
 export interface PortfolioTableProps {
@@ -313,9 +372,9 @@ export function PortfolioTable({
                       <AssetName>{item.asset.name}</AssetName>
                     </AssetCell>
                   </Td>
-                  <Td $align="right">{item.quantity.toLocaleString('pt-BR')}</Td>
-                  <Td $align="right">{formatCentsToBRL(item.average_price_cents)}</Td>
-                  <Td $align="right">
+                  <Td $align="right" $nowrap>{item.quantity.toLocaleString('pt-BR')}</Td>
+                  <Td $align="right" $nowrap>{formatCentsToBRL(item.average_price_cents)}</Td>
+                  <Td $align="right" $nowrap>
                     {item.current_price_cents !== null ? (
                       <div>
                         <div>{formatCentsToBRL(item.current_price_cents)}</div>
@@ -325,15 +384,15 @@ export function PortfolioTable({
                       <PnlSub>Sem cotação</PnlSub>
                     )}
                   </Td>
-                  <Td $align="right">{formatCentsToBRL(item.market_value_cents)}</Td>
-                  <Td $align="right">
+                  <Td $align="right" $nowrap>{formatCentsToBRL(item.market_value_cents)}</Td>
+                  <Td $align="right" $nowrap>
                     <PnlText $positive={pnlPositive}>
                       {pnlPositive ? '+' : ''}
                       {item.unrealized_pnl_percent.toFixed(2)}%
                     </PnlText>
                     <PnlSub>{formatCentsToBRL(item.unrealized_pnl_cents)}</PnlSub>
                   </Td>
-                  <Td $align="right">{item.allocation_percent.toFixed(2)}%</Td>
+                  <Td $align="right" $nowrap>{item.allocation_percent.toFixed(2)}%</Td>
                   <Td $align="right">
                     <RowActions>
                       <IconAction
@@ -367,6 +426,31 @@ export function PortfolioTable({
       </DesktopWrapper>
 
       <MobileList>
+        <MobileSortBar>
+          <MobileSortSelect
+            aria-label="Ordenar ativos por"
+            value={sortKey}
+            onChange={(e) => {
+              const nextKey = e.target.value as SortKey;
+              setSortKey(nextKey);
+              setSortDir(nextKey === 'ticker' ? 'asc' : 'desc');
+            }}
+          >
+            <option value="market_value_cents">Ordenar: Valor Atual</option>
+            <option value="unrealized_pnl_percent">Ordenar: Rentabilidade</option>
+            <option value="allocation_percent">Ordenar: Alocação</option>
+            <option value="ticker">Ordenar: Ticker (A-Z)</option>
+            <option value="quantity">Ordenar: Quantidade</option>
+          </MobileSortSelect>
+          <MobileSortDirBtn
+            type="button"
+            aria-label={sortDir === 'asc' ? 'Ordem crescente' : 'Ordem decrescente'}
+            onClick={() => setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+          >
+            {sortDir === 'asc' ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+          </MobileSortDirBtn>
+        </MobileSortBar>
+
         {sorted.map((item) => {
           const isOpen = expandedId === item.asset.id;
           const pnlPositive = item.unrealized_pnl_cents >= 0;

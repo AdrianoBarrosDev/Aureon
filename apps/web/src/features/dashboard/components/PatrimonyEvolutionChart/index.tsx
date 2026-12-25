@@ -14,6 +14,7 @@ import styled, { useTheme } from 'styled-components';
 import { formatCurrency } from '@aureon/shared';
 import { Card } from '../../../../components/common/Card';
 import { EmptyState } from '../../../../components/common/EmptyState';
+import { formatCompactBRL, useIsMobile } from '../../../../hooks/useIsMobile';
 import type { DashboardEvolutionResponse, DashboardPeriod } from '../../types';
 import { formatCentsToBRL, formatIsoDateBR, formatPercentBR } from '../../utils/formatters';
 import { PeriodFilterButtons } from '../PeriodFilterButtons';
@@ -30,6 +31,10 @@ const ChartContainer = styled.div`
   width: 100%;
   height: 300px;
   min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    height: 240px;
+  }
 `;
 
 const GrowthStrip = styled.div`
@@ -41,6 +46,16 @@ const GrowthStrip = styled.div`
   background-color: ${({ theme }) => theme.colors.background};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.sm};
+
+  ${({ theme }) => theme.media.mobile} {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+
+    & > :last-child {
+      grid-column: 1 / -1;
+    }
+  }
 `;
 
 const GrowthMetric = styled.div`
@@ -123,6 +138,7 @@ export function PatrimonyEvolutionChart({
   isLoading,
 }: PatrimonyEvolutionChartProps) {
   const theme = useTheme();
+  const isMobile = useIsMobile();
 
   const chartData =
     evolution?.points.map((pt) => ({
@@ -180,7 +196,14 @@ export function PatrimonyEvolutionChart({
       ) : (
         <ChartContainer>
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+            <ComposedChart
+              data={chartData}
+              margin={
+                isMobile
+                  ? { top: 8, right: 6, left: -6, bottom: 0 }
+                  : { top: 8, right: 12, left: 0, bottom: 0 }
+              }
+            >
               <defs>
                 <linearGradient id="patrimonyGradient" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor={theme.colors.primary} stopOpacity={0.35} />
@@ -191,20 +214,25 @@ export function PatrimonyEvolutionChart({
               <XAxis
                 dataKey="label"
                 stroke={theme.colors.textSecondary}
-                tick={{ fill: theme.colors.textSecondary, fontSize: 12 }}
+                tick={{ fill: theme.colors.textSecondary, fontSize: isMobile ? 11 : 12 }}
                 axisLine={{ stroke: theme.colors.border }}
+                minTickGap={isMobile ? 20 : 12}
               />
               <YAxis
                 stroke={theme.colors.textSecondary}
-                tick={{ fill: theme.colors.textSecondary, fontSize: 12 }}
+                tick={{ fill: theme.colors.textSecondary, fontSize: isMobile ? 11 : 12 }}
                 axisLine={{ stroke: theme.colors.border }}
                 tickFormatter={(val: number) =>
-                  privacyMode ? '•••' : `R$ ${val.toLocaleString('pt-BR')}`
+                  privacyMode
+                    ? '•••'
+                    : isMobile
+                      ? formatCompactBRL(val)
+                      : `R$ ${val.toLocaleString('pt-BR')}`
                 }
-                width={84}
+                width={isMobile ? 58 : 84}
               />
               <Tooltip content={<CustomTooltip privacyMode={privacyMode} />} />
-              <Legend />
+              <Legend wrapperStyle={{ fontSize: isMobile ? '0.75rem' : '0.875rem' }} />
               <Area
                 type="monotone"
                 dataKey="patrimony"

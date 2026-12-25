@@ -13,6 +13,7 @@ import styled, { useTheme } from 'styled-components';
 import { formatCurrency } from '@aureon/shared';
 import { Card } from '../../../../components/common/Card';
 import { EmptyState } from '../../../../components/common/EmptyState';
+import { formatCompactBRL, useIsMobile } from '../../../../hooks/useIsMobile';
 import type { MonthlyChartPoint } from '../../types';
 
 export interface CashFlowChartProps {
@@ -22,6 +23,10 @@ export interface CashFlowChartProps {
 const ChartWrapper = styled.div`
   width: 100%;
   height: 280px;
+
+  ${({ theme }) => theme.media.mobile} {
+    height: 240px;
+  }
 `;
 
 const TooltipBox = styled.div`
@@ -77,6 +82,7 @@ function CustomTooltip({ active, payload, label }: CustomTooltipProps) {
 
 export function CashFlowChart({ data }: CashFlowChartProps) {
   const theme = useTheme();
+  const isMobile = useIsMobile();
 
   const chartData = data.map((point) => ({
     label: point.label,
@@ -96,16 +102,31 @@ export function CashFlowChart({ data }: CashFlowChartProps) {
       ) : (
         <ChartWrapper>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+            <BarChart
+              data={chartData}
+              margin={
+                isMobile
+                  ? { top: 8, right: 6, left: -6, bottom: 0 }
+                  : { top: 8, right: 16, left: 0, bottom: 0 }
+              }
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={theme.colors.border} vertical={false} />
-              <XAxis dataKey="label" stroke={theme.colors.textSecondary} fontSize={12} />
+              <XAxis
+                dataKey="label"
+                stroke={theme.colors.textSecondary}
+                fontSize={isMobile ? 11 : 12}
+                minTickGap={isMobile ? 14 : 8}
+              />
               <YAxis
                 stroke={theme.colors.textSecondary}
-                fontSize={12}
-                tickFormatter={(val: number) => `R$ ${val}`}
+                fontSize={isMobile ? 11 : 12}
+                width={isMobile ? 56 : 72}
+                tickFormatter={(val: number) =>
+                  isMobile ? formatCompactBRL(val) : `R$ ${val.toLocaleString('pt-BR')}`
+                }
               />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }} />
-              <Legend wrapperStyle={{ fontSize: '0.875rem' }} />
+              <Legend wrapperStyle={{ fontSize: isMobile ? '0.75rem' : '0.875rem' }} />
               <Bar dataKey="Receitas" fill={theme.colors.income} radius={[4, 4, 0, 0]} />
               <Bar dataKey="Despesas" fill={theme.colors.expense} radius={[4, 4, 0, 0]} />
             </BarChart>

@@ -13,7 +13,8 @@ const Grid = styled.div`
   }
 
   ${({ theme }) => theme.media.mobile} {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 `;
 
@@ -25,15 +26,27 @@ const SummaryCard = styled.div`
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 12px;
+    gap: 6px;
+  }
 `;
 
 const CardTop = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   color: ${({ theme }) => theme.colors.textSecondary};
   font-size: 0.875rem;
   font-weight: 500;
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
 `;
 
 const IconWrap = styled.span<{ $tone?: 'primary' | 'income' | 'expense' | 'neutral' }>`
@@ -43,6 +56,13 @@ const IconWrap = styled.span<{ $tone?: 'primary' | 'income' | 'expense' | 'neutr
   width: 32px;
   height: 32px;
   border-radius: ${({ theme }) => theme.radii.sm};
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 28px;
+    height: 28px;
+  }
+
   background-color: ${({ theme, $tone }) => {
     if ($tone === 'income') return theme.colors.incomeSoft;
     if ($tone === 'expense') return theme.colors.expenseSoft;
@@ -58,8 +78,10 @@ const IconWrap = styled.span<{ $tone?: 'primary' | 'income' | 'expense' | 'neutr
 `;
 
 const ValueText = styled.div<{ $tone?: 'income' | 'expense' | 'neutral' }>`
-  font-size: 1.375rem;
+  font-size: clamp(1rem, 4vw, 1.375rem);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   color: ${({ theme, $tone }) => {
     if ($tone === 'income') return theme.colors.income;
     if ($tone === 'expense') return theme.colors.expense;
@@ -70,6 +92,11 @@ const ValueText = styled.div<{ $tone?: 'income' | 'expense' | 'neutral' }>`
 const SubText = styled.div`
   font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
 `;
 
 export interface PortfolioSummaryCardsProps {

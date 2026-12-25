@@ -92,7 +92,14 @@ export function AssetModal({
   };
 
   return (
-    <ModalBackdrop onClick={onClose}>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label={initialData ? 'Editar Ativo' : 'Novo Ativo'}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
       <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <ModalTitle>{initialData ? 'Editar Ativo' : 'Novo Ativo'}</ModalTitle>

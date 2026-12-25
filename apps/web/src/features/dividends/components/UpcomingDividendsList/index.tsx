@@ -29,7 +29,8 @@ const LeftBlock = styled.div`
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-width: 220px;
+  min-width: 0;
+  flex: 1 1 220px;
 `;
 
 const TitleRow = styled.div`
@@ -82,6 +83,15 @@ const RightBlock = styled.div`
   align-items: center;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px solid ${({ theme }) => theme.colors.border};
+  }
 `;
 
 const AmountBlock = styled.div`
@@ -89,12 +99,19 @@ const AmountBlock = styled.div`
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
+
+  ${({ theme }) => theme.media.mobile} {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+  }
 `;
 
 const ProjectedValue = styled.span`
   font-size: 1.125rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.warning};
+  font-variant-numeric: tabular-nums;
 `;
 
 const UnitDetail = styled.span`
@@ -105,20 +122,35 @@ const UnitDetail = styled.span`
 const Actions = styled.div`
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+
+    & > button:first-child {
+      flex: 1;
+    }
+  }
 `;
 
 const IconAction = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: ${({ theme }) => theme.radii.sm};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background: transparent;
   color: ${({ theme }) => theme.colors.textSecondary};
   cursor: pointer;
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 44px;
+    height: 44px;
+  }
 
   &:hover {
     color: ${({ theme }) => theme.colors.textPrimary};

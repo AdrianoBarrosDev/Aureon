@@ -2,10 +2,11 @@ import styled from 'styled-components';
 
 export const AuthScreen = styled.main`
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: ${({ theme }) => theme.spacing.md};
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
   background: radial-gradient(
     circle at top right,
     ${({ theme }) => theme.colors.accentSoft} 0%,
@@ -26,7 +27,8 @@ export const AuthCard = styled.section`
   gap: ${({ theme }) => theme.spacing.lg};
 
   ${({ theme }) => theme.media.mobile} {
-    padding: ${({ theme }) => theme.spacing.lg};
+    padding: 20px 16px;
+    gap: ${({ theme }) => theme.spacing.md};
   }
 `;
 
@@ -79,23 +81,29 @@ export const PasswordInputWrapper = styled.div`
 
   input {
     width: 100%;
-    padding-right: 42px;
+    padding-right: 48px;
   }
 `;
 
 export const TogglePasswordButton = styled.button`
   position: absolute;
-  right: 8px;
+  right: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   border: none;
   background: transparent;
   color: ${({ theme }) => theme.colors.textSecondary};
   cursor: pointer;
   border-radius: ${({ theme }) => theme.radii.sm};
+
+  ${({ theme }) => theme.media.tabletDown} {
+    width: 44px;
+    height: 44px;
+    right: 0;
+  }
 
   &:hover {
     color: ${({ theme }) => theme.colors.textPrimary};
@@ -145,6 +153,9 @@ export const AuthFooter = styled.div`
     color: ${({ theme }) => theme.colors.primary};
     font-weight: 600;
     text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 6px;
 
     &:hover {
       text-decoration: underline;

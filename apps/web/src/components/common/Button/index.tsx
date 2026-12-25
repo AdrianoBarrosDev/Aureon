@@ -90,6 +90,12 @@ const StyledButton = styled.button<{ $variant: ButtonVariant; $size: ButtonSize 
 
   ${({ theme }) => theme.media.mobile} {
     min-height: 44px;
+    min-width: 44px;
+  }
+
+  @media (pointer: coarse) {
+    min-height: 42px;
+    min-width: 42px;
   }
 
   &:disabled {

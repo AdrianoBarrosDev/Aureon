@@ -19,6 +19,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const PageHeader = styled.header`
@@ -39,11 +43,19 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const HeaderActions = styled.div`
@@ -51,10 +63,29 @@ const HeaderActions = styled.div`
   align-items: center;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.sm};
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > :last-child {
+      grid-column: 1 / -1;
+    }
+
+    & button {
+      width: 100%;
+    }
+  }
 `;
 
 const HistoryLink = styled(Link)`
   text-decoration: none;
+  display: inline-flex;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+  }
 `;
 
 export function InvestmentsPage() {
@@ -166,6 +197,24 @@ export function InvestmentsPage() {
         </>
       )}
 
+      <AssetDetailDrawer
+        assetId={selectedAssetId}
+        isDeletingTx={mutations.deleteTransaction.isPending}
+        onClose={() => setSelectedAssetId(null)}
+        onEditAsset={(asset) => {
+          setEditingAsset(asset);
+          setAssetModalOpen(true);
+        }}
+        onDeleteAsset={async (assetId) => {
+          await mutations.deleteAsset.mutateAsync(assetId);
+        }}
+        onUpdatePrice={(assetId, ticker, currentPriceCents) =>
+          setPriceTarget({ assetId, ticker, currentPriceCents })
+        }
+        onNewTransaction={(assetId) => handleOpenNewTx(assetId)}
+        onDeleteTransaction={handleDeleteTransaction}
+      />
+
       <AssetModal
         isOpen={assetModalOpen}
         initialData={editingAsset}
@@ -191,24 +240,6 @@ export function InvestmentsPage() {
         isSubmitting={mutations.updatePrice.isPending}
         onClose={() => setPriceTarget(null)}
         onSubmit={handlePriceSubmit}
-      />
-
-      <AssetDetailDrawer
-        assetId={selectedAssetId}
-        isDeletingTx={mutations.deleteTransaction.isPending}
-        onClose={() => setSelectedAssetId(null)}
-        onEditAsset={(asset) => {
-          setEditingAsset(asset);
-          setAssetModalOpen(true);
-        }}
-        onDeleteAsset={async (assetId) => {
-          await mutations.deleteAsset.mutateAsync(assetId);
-        }}
-        onUpdatePrice={(assetId, ticker, currentPriceCents) =>
-          setPriceTarget({ assetId, ticker, currentPriceCents })
-        }
-        onNewTransaction={(assetId) => handleOpenNewTx(assetId)}
-        onDeleteTransaction={handleDeleteTransaction}
       />
     </PageWrapper>
   );

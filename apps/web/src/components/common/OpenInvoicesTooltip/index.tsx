@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Decimal from 'decimal.js';
+import { X } from 'lucide-react';
 import styled from 'styled-components';
 import { formatCurrency } from '@aureon/shared';
 import type { OpenInvoiceCardBreakdown } from '../../../features/finance/types';
@@ -19,11 +20,12 @@ const Wrapper = styled.span`
 `;
 
 const TriggerButton = styled.button`
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border-radius: 50%;
   border: 1px solid ${({ theme }) => theme.colors.border};
@@ -36,6 +38,12 @@ const TriggerButton = styled.button`
   flex-shrink: 0;
   transition: all 0.15s ease;
 
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+
   &:hover,
   &:focus-visible {
     border-color: ${({ theme }) => theme.colors.primary};
@@ -45,12 +53,25 @@ const TriggerButton = styled.button`
   }
 `;
 
+const MobileBackdrop = styled.div`
+  display: none;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: ${({ theme }) => theme.zIndex.popover};
+    background-color: rgba(17, 42, 34, 0.45);
+    backdrop-filter: blur(2px);
+  }
+`;
+
 const Popover = styled.div`
   position: absolute;
   left: 50%;
   top: calc(100% + 8px);
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: ${({ theme }) => theme.zIndex.popover};
   width: 310px;
   max-width: min(310px, calc(100vw - 32px));
   background-color: ${({ theme }) => theme.colors.surface};
@@ -62,15 +83,60 @@ const Popover = styled.div`
   font-size: 0.75rem;
   text-align: left;
   white-space: normal;
+
+  ${({ theme }) => theme.media.mobile} {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: auto;
+    max-width: none;
+    max-height: 80dvh;
+    padding: 16px;
+    border-radius: ${({ theme }) => theme.radii.lg};
+    box-shadow: 0 18px 42px rgba(17, 42, 34, 0.24);
+    font-size: 0.8125rem;
+    z-index: ${({ theme }) => theme.zIndex.popover + 1};
+  }
 `;
 
 const PopoverHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 0.75rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
   margin-bottom: 8px;
   padding-bottom: 6px;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+`;
+
+const MobileCloseBtn = styled.button`
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: -6px -6px -6px 0;
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  background: transparent;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  cursor: pointer;
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: inline-flex;
+  }
 `;
 
 const CardsScroll = styled.div`
@@ -80,6 +146,10 @@ const CardsScroll = styled.div`
   max-height: 220px;
   overflow-y: auto;
   padding-right: 2px;
+
+  ${({ theme }) => theme.media.mobile} {
+    max-height: 45dvh;
+  }
 `;
 
 const CardGroup = styled.div`
@@ -171,18 +241,21 @@ export function OpenInvoicesTooltip({
   const wrapperRef = useRef<HTMLSpanElement>(null);
   const popoverId = useId();
 
+  const closeAll = () => {
+    setPinned(false);
+    setIsOpen(false);
+  };
+
   useEffect(() => {
-    if (!pinned) return;
+    if (!isOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setPinned(false);
-        setIsOpen(false);
+        closeAll();
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setPinned(false);
-        setIsOpen(false);
+        closeAll();
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
@@ -191,14 +264,20 @@ export function OpenInvoicesTooltip({
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [pinned]);
+  }, [isOpen]);
 
   return (
     <Wrapper
       ref={wrapperRef}
-      onMouseEnter={() => setIsOpen(true)}
+      onMouseEnter={() => {
+        if (window.matchMedia('(hover: hover)').matches) {
+          setIsOpen(true);
+        }
+      }}
       onMouseLeave={() => {
-        if (!pinned) setIsOpen(false);
+        if (!pinned && window.matchMedia('(hover: hover)').matches) {
+          setIsOpen(false);
+        }
       }}
     >
       <TriggerButton
@@ -206,12 +285,6 @@ export function OpenInvoicesTooltip({
         aria-label="Ver contas descontadas no livre após faturas"
         aria-expanded={isOpen}
         aria-controls={popoverId}
-        onFocus={() => setIsOpen(true)}
-        onBlur={(e) => {
-          if (!pinned && !wrapperRef.current?.contains(e.relatedTarget as Node | null)) {
-            setIsOpen(false);
-          }
-        }}
         onClick={(e) => {
           e.stopPropagation();
           setPinned((prev) => {
@@ -225,58 +298,78 @@ export function OpenInvoicesTooltip({
       </TriggerButton>
 
       {isOpen && (
-        <Popover id={popoverId} role="tooltip">
-          <PopoverHeader>Contas descontadas no livre após faturas</PopoverHeader>
+        <>
+          <MobileBackdrop
+            onClick={(e) => {
+              e.stopPropagation();
+              closeAll();
+            }}
+          />
+          <Popover id={popoverId} role="dialog" aria-label="Contas descontadas no livre após faturas" onClick={(e) => e.stopPropagation()}>
+            <PopoverHeader>
+              <span>Contas descontadas no livre após faturas</span>
+              <MobileCloseBtn
+                type="button"
+                aria-label="Fechar detalhes"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeAll();
+                }}
+              >
+                <X size={18} />
+              </MobileCloseBtn>
+            </PopoverHeader>
 
-          {breakdown.length === 0 ? (
-            <EmptyMessage>Nenhuma fatura pendente descontando do saldo neste período.</EmptyMessage>
-          ) : (
-            <CardsScroll>
-              {breakdown.map((card) => (
-                <CardGroup key={card.credit_card_id}>
-                  <CardGroupHeader>
-                    <span>
-                      {card.card_name} (•••• {card.last_four})
-                    </span>
-                    <span>-{formatCents(card.total_cents)}</span>
-                  </CardGroupHeader>
-                  {card.expenses.map((exp) => {
-                    const installmentLabel =
-                      exp.installment_number && exp.installment_total
-                        ? ` (${exp.installment_number}/${exp.installment_total})`
-                        : '';
-                    const monthLabel = formatInvoiceMonth(exp.invoice_month);
-                    return (
-                      <ExpenseRow key={exp.id}>
-                        <ExpenseLabel title={`${exp.description}${installmentLabel}`}>
-                          {exp.description}
-                          {installmentLabel}
-                          {monthLabel && <ExpenseMeta>· {monthLabel}</ExpenseMeta>}
-                        </ExpenseLabel>
-                        <ExpenseValue>-{formatCents(exp.amount_cents)}</ExpenseValue>
-                      </ExpenseRow>
-                    );
-                  })}
-                </CardGroup>
-              ))}
-            </CardsScroll>
-          )}
+            {breakdown.length === 0 ? (
+              <EmptyMessage>Nenhuma fatura pendente descontando do saldo neste período.</EmptyMessage>
+            ) : (
+              <CardsScroll>
+                {breakdown.map((card) => (
+                  <CardGroup key={card.credit_card_id}>
+                    <CardGroupHeader>
+                      <span>
+                        {card.card_name} (•••• {card.last_four})
+                      </span>
+                      <span>-{formatCents(card.total_cents)}</span>
+                    </CardGroupHeader>
+                    {card.expenses.map((exp) => {
+                      const installmentLabel =
+                        exp.installment_number && exp.installment_total
+                          ? ` (${exp.installment_number}/${exp.installment_total})`
+                          : '';
+                      const monthLabel = formatInvoiceMonth(exp.invoice_month);
+                      return (
+                        <ExpenseRow key={exp.id}>
+                          <ExpenseLabel title={`${exp.description}${installmentLabel}`}>
+                            {exp.description}
+                            {installmentLabel}
+                            {monthLabel && <ExpenseMeta>· {monthLabel}</ExpenseMeta>}
+                          </ExpenseLabel>
+                          <ExpenseValue>-{formatCents(exp.amount_cents)}</ExpenseValue>
+                        </ExpenseRow>
+                      );
+                    })}
+                  </CardGroup>
+                ))}
+              </CardsScroll>
+            )}
 
-          <SummaryFooter>
-            <SummaryRow>
-              <span>Saldo em conta</span>
-              <span>{formatCents(cashBalanceCents)}</span>
-            </SummaryRow>
-            <SummaryRow>
-              <span>Faturas descontadas</span>
-              <span>-{formatCents(openInvoicesTotalCents)}</span>
-            </SummaryRow>
-            <SummaryRow $highlight>
-              <span>Livre após faturas</span>
-              <span>{formatCents(freeAfterInvoicesCents)}</span>
-            </SummaryRow>
-          </SummaryFooter>
-        </Popover>
+            <SummaryFooter>
+              <SummaryRow>
+                <span>Saldo em conta</span>
+                <span>{formatCents(cashBalanceCents)}</span>
+              </SummaryRow>
+              <SummaryRow>
+                <span>Faturas descontadas</span>
+                <span>-{formatCents(openInvoicesTotalCents)}</span>
+              </SummaryRow>
+              <SummaryRow $highlight>
+                <span>Livre após faturas</span>
+                <span>{formatCents(freeAfterInvoicesCents)}</span>
+              </SummaryRow>
+            </SummaryFooter>
+          </Popover>
+        </>
       )}
     </Wrapper>
   );

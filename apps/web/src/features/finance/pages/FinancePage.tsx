@@ -29,6 +29,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const PageHeader = styled.header`
@@ -49,17 +53,36 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const HeaderActions = styled.div`
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.sm};
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const ListStack = styled.div`
@@ -71,7 +94,13 @@ const ListStack = styled.div`
 const QuickFilterGroup = styled.div`
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: flex;
+    width: 100%;
+  }
 `;
 
 const QuickFilterBtn = styled.button<{ $active: boolean; $variant: 'income' | 'expense' }>`
@@ -101,6 +130,12 @@ const QuickFilterBtn = styled.button<{ $active: boolean; $variant: 'income' | 'e
       : theme.colors.textSecondary};
   transition: all 0.15s ease;
 
+  ${({ theme }) => theme.media.mobile} {
+    flex: 1;
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
+
   &:hover {
     color: ${({ theme }) => theme.colors.textPrimary};
   }
@@ -108,13 +143,17 @@ const QuickFilterBtn = styled.button<{ $active: boolean; $variant: 'income' | 'e
 
 const TransactionsAnchor = styled.div`
   scroll-margin-top: 16px;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    scroll-margin-top: calc(72px + env(safe-area-inset-top));
+  }
 `;
 
 const FloatingScrollButton = styled.button`
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 40;
+  z-index: ${({ theme }) => theme.zIndex.floatingAction};
   width: 48px;
   height: 48px;
   border-radius: ${({ theme }) => theme.radii.pill};
@@ -127,6 +166,11 @@ const FloatingScrollButton = styled.button`
   cursor: pointer;
   box-shadow: 0 6px 18px rgba(17, 42, 34, 0.22);
   transition: transform 0.15s ease, background-color 0.15s ease;
+
+  ${({ theme }) => theme.media.mobile} {
+    right: 16px;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+  }
 
   &:hover {
     background-color: ${({ theme }) => theme.colors.primaryHover};

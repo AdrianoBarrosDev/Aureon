@@ -16,6 +16,7 @@ const DesktopWrapper = styled.div`
 
 const Table = styled.table`
   width: 100%;
+  min-width: 700px;
   border-collapse: collapse;
   font-size: 0.9rem;
 `;
@@ -27,6 +28,7 @@ const Th = styled.th<{ $align?: 'left' | 'right' }>`
   font-weight: 600;
   font-size: 0.8125rem;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  white-space: nowrap;
 `;
 
 const Tr = styled.tr`
@@ -42,6 +44,7 @@ const Td = styled.td<{ $align?: 'left' | 'right' }>`
   padding: 12px 10px;
   color: ${({ theme }) => theme.colors.textPrimary};
   vertical-align: middle;
+  white-space: nowrap;
 `;
 
 const TypeBadge = styled.span<{ $type: 'buy' | 'sell' }>`
@@ -51,6 +54,8 @@ const TypeBadge = styled.span<{ $type: 'buy' | 'sell' }>`
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   background-color: ${({ theme, $type }) =>
     $type === 'buy' ? theme.colors.incomeSoft : theme.colors.expenseSoft};
   color: ${({ theme, $type }) => ($type === 'buy' ? theme.colors.income : theme.colors.expense)};
@@ -60,13 +65,18 @@ const DeleteBtn = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   border-radius: ${({ theme }) => theme.radii.sm};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background-color: transparent;
   color: ${({ theme }) => theme.colors.textSecondary};
   cursor: pointer;
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 44px;
+    height: 44px;
+  }
 
   &:hover:not(:disabled) {
     color: ${({ theme }) => theme.colors.expense};
@@ -93,7 +103,7 @@ const MobileCard = styled.div`
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.md};
-  padding: ${({ theme }) => theme.spacing.md};
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -103,14 +113,26 @@ const MobileTop = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
+`;
+
+const MobileTitleGroup = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 `;
 
 const MobileMeta = styled.div`
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+  font-variant-numeric: tabular-nums;
 `;
 
 function computeTotalCents(tx: InvestmentTransactionWithAsset): number {
@@ -212,13 +234,14 @@ export function TransactionHistoryTable({
         {transactions.map((tx) => (
           <MobileCard key={tx.id}>
             <MobileTop>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <MobileTitleGroup>
                 <strong>{tx.ticker}</strong>
+                <AssetBadge type={tx.asset_type} />
                 <TypeBadge $type={tx.transaction_type}>
                   {tx.transaction_type === 'buy' ? 'Compra' : 'Venda'}
                 </TypeBadge>
-              </div>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              </MobileTitleGroup>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 {onEdit && (
                   <DeleteBtn
                     type="button"
@@ -226,7 +249,7 @@ export function TransactionHistoryTable({
                     aria-label={`Editar operação ${tx.ticker}`}
                     onClick={() => onEdit(tx)}
                   >
-                    <Pencil size={14} />
+                    <Pencil size={16} />
                   </DeleteBtn>
                 )}
                 <DeleteBtn
@@ -235,21 +258,19 @@ export function TransactionHistoryTable({
                   aria-label={`Excluir operação ${tx.ticker}`}
                   onClick={() => onDelete(tx.id)}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={16} />
                 </DeleteBtn>
               </div>
             </MobileTop>
             <MobileMeta>
-              <span>{tx.transaction_date}</span>
+              <span>{tx.transaction_date.split('-').reverse().join('/')}</span>
               <span>
-                {tx.quantity.toLocaleString('pt-BR')} x {formatCentsToBRL(tx.unit_price_cents)}
+                {tx.quantity.toLocaleString('pt-BR')} × {formatCentsToBRL(tx.unit_price_cents)}
               </span>
             </MobileMeta>
             <MobileMeta>
               <span>Taxas: {formatCentsToBRL(tx.fees_cents)}</span>
-              <strong>
-                {formatCentsToBRL(computeTotalCents(tx))}
-              </strong>
+              <strong style={{ color: 'inherit' }}>{formatCentsToBRL(computeTotalCents(tx))}</strong>
             </MobileMeta>
           </MobileCard>
         ))}

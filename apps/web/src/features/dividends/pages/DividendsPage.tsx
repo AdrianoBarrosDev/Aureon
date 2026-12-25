@@ -22,6 +22,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const PageHeader = styled.header`
@@ -42,11 +46,19 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const HeaderActions = styled.div`
@@ -54,6 +66,16 @@ const HeaderActions = styled.div`
   align-items: center;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.sm};
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(110px, 0.85fr) 1.15fr;
+
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const YearSelect = styled.select`
@@ -64,6 +86,11 @@ const YearSelect = styled.select`
   padding: 8px 12px;
   font-size: 0.875rem;
   font-weight: 500;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    font-size: 1rem;
+  }
 `;
 
 const ErrorBanner = styled.div`

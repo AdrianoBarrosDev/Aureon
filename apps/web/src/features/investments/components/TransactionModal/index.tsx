@@ -32,6 +32,7 @@ const SimulationModalCard = styled.div`
   width: 100%;
   max-width: 920px;
   max-height: 92vh;
+  max-height: 92dvh;
   background-color: ${({ theme }) => theme.colors.surface};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.lg};
@@ -39,6 +40,16 @@ const SimulationModalCard = styled.div`
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overscroll-behavior: contain;
+
+  ${({ theme }) => theme.media.mobile} {
+    max-width: 100%;
+    max-height: 94dvh;
+    border-radius: 20px 20px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+  }
 `;
 
 const StyledHeader = styled(ModalHeader)`
@@ -47,7 +58,7 @@ const StyledHeader = styled(ModalHeader)`
   flex-shrink: 0;
 
   ${({ theme }) => theme.media.mobile} {
-    padding: 16px;
+    padding: 14px 16px;
   }
 `;
 
@@ -62,14 +73,19 @@ const ModalForm = styled.form`
 const ModalBodyGrid = styled.div`
   padding: 20px 24px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   grid-template-columns: 1.05fr 0.95fr;
   gap: 20px;
   align-items: start;
 
-  ${({ theme }) => theme.media.mobile} {
+  ${({ theme }) => theme.media.tabletDown} {
     grid-template-columns: 1fr;
+  }
+
+  ${({ theme }) => theme.media.mobile} {
     padding: 16px;
+    gap: 16px;
   }
 `;
 
@@ -95,7 +111,7 @@ const StyledFooter = styled(ModalFooter)`
   flex-shrink: 0;
 
   ${({ theme }) => theme.media.mobile} {
-    padding: 14px 16px;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
   }
 `;
 
@@ -107,6 +123,8 @@ const TotalPreviewBox = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 0.875rem;
   color: ${({ theme }) => theme.colors.textSecondary};
 
@@ -119,12 +137,16 @@ const TotalPreviewBox = styled.div`
 const CheckboxRow = styled.label`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 44px;
   font-size: 0.8125rem;
   color: ${({ theme }) => theme.colors.textSecondary};
   cursor: pointer;
 
   input {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
     accent-color: ${({ theme }) => theme.colors.primary};
   }
 `;

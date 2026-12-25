@@ -85,7 +85,14 @@ export function UpdatePriceModal({
   };
 
   return (
-    <ModalBackdrop onClick={onClose}>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Atualizar Cotação ${assetTicker}`}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
       <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <ModalTitle>Atualizar Cotação — {assetTicker}</ModalTitle>

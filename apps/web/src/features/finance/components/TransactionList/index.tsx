@@ -17,6 +17,10 @@ const GroupsContainer = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const DateGroup = styled.div`
@@ -37,6 +41,10 @@ const ItemsList = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.xs};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.sm};
+  }
 `;
 
 function formatIsoDateBr(isoDate: string): string {

@@ -48,6 +48,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const TopBar = styled.div`
@@ -64,23 +68,37 @@ const Header = styled.header`
   justify-content: space-between;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
   margin-top: 4px;
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 12px 16px;
   border-radius: ${({ theme }) => theme.radii.md};
@@ -92,6 +110,11 @@ const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   border: 1px solid
     ${({ theme, $variant }) =>
       $variant === 'success' ? theme.colors.income : theme.colors.expense};
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
 `;
 
 const SettingsGrid = styled.div`
@@ -138,10 +161,15 @@ const ModeButton = styled.button<{ $active: boolean }>`
 
 const TableWrapper = styled.div`
   overflow-x: auto;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: none;
+  }
 `;
 
 const Table = styled.table`
   width: 100%;
+  min-width: 680px;
   border-collapse: collapse;
   font-size: 0.875rem;
 
@@ -159,6 +187,63 @@ const Table = styled.table`
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: ${({ theme }) => theme.colors.textSecondary};
+    white-space: nowrap;
+  }
+`;
+
+const MobileUsersList = styled.div`
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: flex;
+  }
+`;
+
+const MobileUserCard = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+`;
+
+const MobileUserTop = styled.div`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+`;
+
+const MobileUserBadges = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+`;
+
+const MobileUserMeta = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8125rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+  overflow-wrap: anywhere;
+`;
+
+const MobileUserActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid ${({ theme }) => theme.colors.border};
+
+  & > button:first-child {
+    flex: 1;
   }
 `;
 
@@ -166,6 +251,7 @@ const UserIdentity = styled.div`
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 
   strong {
     color: ${({ theme }) => theme.colors.textPrimary};
@@ -186,6 +272,8 @@ const Badge = styled.span<{ $tone: 'admin' | 'member' | 'active' | 'inactive' }>
   border-radius: ${({ theme }) => theme.radii.pill};
   font-size: 0.75rem;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   background-color: ${({ theme, $tone }) => {
     if ($tone === 'admin') return theme.colors.accentSoft;
     if ($tone === 'active') return theme.colors.incomeSoft;
@@ -210,14 +298,16 @@ const RowActions = styled.div`
 const CheckboxRow = styled.label`
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 44px;
   font-size: 0.875rem;
   color: ${({ theme }) => theme.colors.textPrimary};
   cursor: pointer;
 
   input {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
     accent-color: ${({ theme }) => theme.colors.primary};
   }
 `;
@@ -561,79 +651,141 @@ export function UserManagementPage() {
         {usersQuery.isLoading ? (
           <LoadingState message="Carregando usuários..." />
         ) : (
-          <TableWrapper>
-            <Table>
-              <thead>
-                <tr>
-                  <th>Usuário</th>
-                  <th>E-mail</th>
-                  <th>Papel</th>
-                  <th>Status</th>
-                  <th>Último Login</th>
-                  <th style={{ textAlign: 'right' }}>Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((item) => {
-                  const isSelf = item.id === currentUser?.id;
-                  return (
-                    <tr key={item.id}>
-                      <td>
-                        <UserIdentity>
-                          <strong>
-                            {item.name} {isSelf ? '(Você)' : ''}
-                          </strong>
-                          <span>@{item.username}</span>
-                        </UserIdentity>
-                      </td>
-                      <td>{item.email ?? '—'}</td>
-                      <td>
+          <>
+            <TableWrapper>
+              <Table>
+                <thead>
+                  <tr>
+                    <th>Usuário</th>
+                    <th>E-mail</th>
+                    <th>Papel</th>
+                    <th>Status</th>
+                    <th>Último Login</th>
+                    <th style={{ textAlign: 'right' }}>Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((item) => {
+                    const isSelf = item.id === currentUser?.id;
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <UserIdentity>
+                            <strong>
+                              {item.name} {isSelf ? '(Você)' : ''}
+                            </strong>
+                            <span>@{item.username}</span>
+                          </UserIdentity>
+                        </td>
+                        <td>{item.email ?? '—'}</td>
+                        <td>
+                          <Badge $tone={item.role}>
+                            {item.role === 'admin' ? <Shield size={12} /> : <UserCheck size={12} />}
+                            {item.role === 'admin' ? 'Admin' : 'Membro'}
+                          </Badge>
+                        </td>
+                        <td>
+                          <Badge $tone={item.is_active ? 'active' : 'inactive'}>
+                            {item.is_active ? 'Ativo' : 'Inativo'}
+                          </Badge>
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{formatDateTime(item.last_login_at)}</td>
+                        <td>
+                          <RowActions>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              aria-label={`Editar ${item.username}`}
+                              onClick={() => openEditModal(item)}
+                            >
+                              <Pencil size={14} />
+                              Editar
+                            </Button>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={isSelf}
+                              title={
+                                isSelf ? 'Você não pode excluir sua própria conta.' : 'Excluir conta'
+                              }
+                              aria-label={`Excluir ${item.username}`}
+                              onClick={() => {
+                                setDeleteTarget(item);
+                                setDeletePassword('');
+                                setDeleteError(null);
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </Button>
+                          </RowActions>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </Table>
+            </TableWrapper>
+
+            <MobileUsersList>
+              {users.map((item) => {
+                const isSelf = item.id === currentUser?.id;
+                return (
+                  <MobileUserCard key={item.id}>
+                    <MobileUserTop>
+                      <UserIdentity>
+                        <strong>
+                          {item.name} {isSelf ? '(Você)' : ''}
+                        </strong>
+                        <span>@{item.username}</span>
+                      </UserIdentity>
+                      <MobileUserBadges>
                         <Badge $tone={item.role}>
                           {item.role === 'admin' ? <Shield size={12} /> : <UserCheck size={12} />}
                           {item.role === 'admin' ? 'Admin' : 'Membro'}
                         </Badge>
-                      </td>
-                      <td>
                         <Badge $tone={item.is_active ? 'active' : 'inactive'}>
                           {item.is_active ? 'Ativo' : 'Inativo'}
                         </Badge>
-                      </td>
-                      <td>{formatDateTime(item.last_login_at)}</td>
-                      <td>
-                        <RowActions>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            aria-label={`Editar ${item.username}`}
-                            onClick={() => openEditModal(item)}
-                          >
-                            <Pencil size={14} />
-                            Editar
-                          </Button>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            disabled={isSelf}
-                            title={
-                              isSelf ? 'Você não pode excluir sua própria conta.' : 'Excluir conta'
-                            }
-                            aria-label={`Excluir ${item.username}`}
-                            onClick={() => {
-                              setDeleteTarget(item);
-                              setDeletePassword('');
-                              setDeleteError(null);
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </Button>
-                        </RowActions>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
-          </TableWrapper>
+                      </MobileUserBadges>
+                    </MobileUserTop>
+
+                    <MobileUserMeta>
+                      <span>E-mail: {item.email ?? '—'}</span>
+                      <span>Último login: {formatDateTime(item.last_login_at)}</span>
+                    </MobileUserMeta>
+
+                    <MobileUserActions>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={`Editar ${item.username}`}
+                        onClick={() => openEditModal(item)}
+                      >
+                        <Pencil size={14} />
+                        Editar
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        disabled={isSelf}
+                        title={
+                          isSelf ? 'Você não pode excluir sua própria conta.' : 'Excluir conta'
+                        }
+                        aria-label={`Excluir ${item.username}`}
+                        onClick={() => {
+                          setDeleteTarget(item);
+                          setDeletePassword('');
+                          setDeleteError(null);
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                    </MobileUserActions>
+                  </MobileUserCard>
+                );
+              })}
+            </MobileUsersList>
+          </>
         )}
       </Card>
 
@@ -655,7 +807,6 @@ export function UserManagementPage() {
                   type="text"
                   value={createName}
                   onChange={(e) => setCreateName(e.target.value)}
-                  autoFocus
                 />
               </Field>
 
@@ -844,7 +995,6 @@ export function UserManagementPage() {
                   autoComplete="current-password"
                   value={deletePassword}
                   onChange={(e) => setDeletePassword(e.target.value)}
-                  autoFocus
                 />
               </Field>
 

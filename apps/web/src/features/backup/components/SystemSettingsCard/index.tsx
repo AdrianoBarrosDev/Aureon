@@ -29,6 +29,14 @@ const FooterActions = styled.div`
   justify-content: space-between;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.sm};
+
+  ${({ theme }) => theme.media.mobile} {
+    flex-direction: column-reverse;
+
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 export function SystemSettingsCard({ onFeedback }: SystemSettingsCardProps) {

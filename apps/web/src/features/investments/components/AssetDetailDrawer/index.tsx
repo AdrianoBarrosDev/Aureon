@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DollarSign, Edit3, Plus, Trash2, X } from 'lucide-react';
 import styled from 'styled-components';
 import { Button } from '../../../../components/common/Button';
@@ -13,8 +13,9 @@ import { TransactionHistoryTable } from '../TransactionHistoryTable';
 const Backdrop = styled.div`
   position: fixed;
   inset: 0;
-  z-index: 50;
-  background-color: rgba(2, 6, 23, 0.72);
+  z-index: ${({ theme }) => theme.zIndex.drawer};
+  background-color: rgba(17, 42, 34, 0.56);
+  backdrop-filter: blur(2px);
   display: flex;
   justify-content: flex-end;
 `;
@@ -23,26 +24,40 @@ const Drawer = styled.aside`
   width: 100%;
   max-width: 820px;
   height: 100%;
+  height: 100dvh;
   background-color: ${({ theme }) => theme.colors.surface};
   border-left: 1px solid ${({ theme }) => theme.colors.border};
   padding: ${({ theme }) => theme.spacing.lg};
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    border-left: none;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const DrawerHeader = styled.div`
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: ${({ theme }) => theme.spacing.md};
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+const DrawerHeaderText = styled.div`
+  min-width: 0;
+  flex: 1;
 `;
 
 const TitleRow = styled.div`
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 `;
 
 const Title = styled.h2`
@@ -58,14 +73,26 @@ const Subtitle = styled.p`
 `;
 
 const CloseBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
+  border-radius: ${({ theme }) => theme.radii.pill};
   color: ${({ theme }) => theme.colors.textSecondary};
   cursor: pointer;
-  padding: 4px;
+  padding: 6px;
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    min-width: 44px;
+    min-height: 44px;
+    margin: -8px -8px -8px 0;
+  }
 
   &:hover {
     color: ${({ theme }) => theme.colors.textPrimary};
+    background-color: ${({ theme }) => theme.colors.surfaceElevated};
   }
 `;
 
@@ -80,6 +107,7 @@ const MetricBox = styled.div`
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.sm};
   padding: 10px 12px;
+  min-width: 0;
 `;
 
 const MetricLabel = styled.div`
@@ -88,16 +116,27 @@ const MetricLabel = styled.div`
 `;
 
 const MetricValue = styled.div`
-  font-size: 1rem;
+  font-size: clamp(0.9375rem, 3.6vw, 1rem);
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
   margin-top: 2px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 `;
 
 const ActionsRow = styled.div`
   display: flex;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.sm};
+
+  ${({ theme }) => theme.media.mobile} {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const SectionTitle = styled.h3`
@@ -133,6 +172,22 @@ export function AssetDetailDrawer({
   const priceHistoryQuery = usePriceHistory(assetId);
   const txQuery = useInvestmentTransactions(assetId ? { assetId } : {});
 
+  useEffect(() => {
+    if (!assetId) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [assetId, onClose]);
+
   if (!assetId) return null;
 
   const detail = detailQuery.data;
@@ -141,9 +196,9 @@ export function AssetDetailDrawer({
 
   return (
     <Backdrop onClick={onClose}>
-      <Drawer onClick={(e) => e.stopPropagation()}>
+      <Drawer onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Detalhes do ativo">
         <DrawerHeader>
-          <div>
+          <DrawerHeaderText>
             {detail ? (
               <>
                 <TitleRow>
@@ -155,7 +210,7 @@ export function AssetDetailDrawer({
             ) : (
               <Title>Detalhes do Ativo</Title>
             )}
-          </div>
+          </DrawerHeaderText>
           <CloseBtn type="button" onClick={onClose} aria-label="Fechar detalhes">
             <X size={20} />
           </CloseBtn>

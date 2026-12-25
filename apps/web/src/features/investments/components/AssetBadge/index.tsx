@@ -29,6 +29,7 @@ const Badge = styled.span<{ $bg: string; $text: string }>`
   background-color: ${({ $bg }) => $bg};
   color: ${({ $text }) => $text};
   white-space: nowrap;
+  flex-shrink: 0;
 `;
 
 export function AssetBadge({ type }: { type: AssetType }) {

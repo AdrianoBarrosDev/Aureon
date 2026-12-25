@@ -46,6 +46,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const TopBar = styled.div`
@@ -63,16 +67,24 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 12px 16px;
   border-radius: ${({ theme }) => theme.radii.md};
@@ -84,6 +96,11 @@ const Banner = styled.div<{ $variant: 'success' | 'error' }>`
   border: 1px solid
     ${({ theme, $variant }) =>
       $variant === 'success' ? theme.colors.income : theme.colors.expense};
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
 `;
 
 const SectionsGrid = styled.div`
@@ -91,7 +108,7 @@ const SectionsGrid = styled.div`
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: ${({ theme }) => theme.spacing.lg};
 
-  @media (max-width: 960px) {
+  ${({ theme }) => theme.media.tabletDown} {
     grid-template-columns: 1fr;
   }
 `;
@@ -102,17 +119,28 @@ const AddForm = styled.form`
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: ${({ theme }) => theme.spacing.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    & > button[type='submit'] {
+      width: 100%;
+    }
+  }
 `;
 
 const TextInput = styled.input`
   flex: 1;
-  min-width: 160px;
+  min-width: 140px;
   padding: 9px 12px;
   border-radius: ${({ theme }) => theme.radii.sm};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   color: ${({ theme }) => theme.colors.textPrimary};
   font-size: 0.875rem;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    font-size: 1rem;
+  }
 
   &:focus {
     outline: none;
@@ -122,31 +150,42 @@ const TextInput = styled.input`
 
 const ColorInput = styled.input`
   width: 38px;
-  height: 36px;
+  height: 38px;
   padding: 2px;
   border-radius: ${({ theme }) => theme.radii.sm};
   border: 1px solid ${({ theme }) => theme.colors.border};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   cursor: pointer;
+  flex-shrink: 0;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    width: 44px;
+    height: 44px;
+  }
 `;
 
 const SwatchesRow = styled.div`
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: ${({ theme }) => theme.spacing.md};
   flex-wrap: wrap;
 `;
 
 const SwatchButton = styled.button<{ $color: string; $active: boolean }>`
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: ${({ theme }) => theme.radii.pill};
   background-color: ${({ $color }) => $color};
   border: 2px solid
     ${({ theme, $active }) => ($active ? theme.colors.textPrimary : 'transparent')};
   cursor: pointer;
   padding: 0;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    width: 32px;
+    height: 32px;
+  }
 `;
 
 const CategoryList = styled.ul`
@@ -202,12 +241,15 @@ const ProtectedBadge = styled.span`
   border-radius: ${({ theme }) => theme.radii.pill};
   background-color: ${({ theme }) => theme.colors.accentSoft};
   color: ${({ theme }) => theme.colors.primary};
+  white-space: nowrap;
+  flex-shrink: 0;
 `;
 
 const Actions = styled.div`
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
 `;
 
 const WarningBox = styled.div`

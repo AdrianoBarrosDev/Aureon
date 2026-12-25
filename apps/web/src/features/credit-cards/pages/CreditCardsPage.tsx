@@ -39,6 +39,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const PageHeader = styled.header`
@@ -47,6 +51,12 @@ const PageHeader = styled.header`
   justify-content: space-between;
   flex-wrap: wrap;
   gap: ${({ theme }) => theme.spacing.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const TitleBlock = styled.div`
@@ -59,11 +69,19 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const AlertBanner = styled.div<{ $overdue: boolean }>`
@@ -79,20 +97,68 @@ const AlertBanner = styled.div<{ $overdue: boolean }>`
   border: 1px solid
     ${({ theme, $overdue }) => ($overdue ? theme.colors.expense : theme.colors.warning)};
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 12px 14px;
+    border-radius: ${({ theme }) => theme.radii.md};
+
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const AlertMessage = styled.div`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   font-size: 0.9375rem;
   font-weight: 600;
+  min-width: 0;
+  flex: 1 1 220px;
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const CardsCarousel = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
   gap: ${({ theme }) => theme.spacing.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 14px;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px;
+    margin: 0 -14px;
+    padding: 6px 14px 12px;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    & > * {
+      flex: 0 0 86%;
+      max-width: 340px;
+      scroll-snap-align: start;
+    }
+  }
+
+  ${({ theme }) => theme.media.xs} {
+    scroll-padding-inline: 12px;
+    margin: 0 -12px;
+    padding: 6px 12px 12px;
+  }
 `;
 
 const AddCardTile = styled.button`
@@ -110,6 +176,10 @@ const AddCardTile = styled.button`
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
+
+  ${({ theme }) => theme.media.mobile} {
+    min-height: 205px;
+  }
 
   &:hover {
     border-color: ${({ theme }) => theme.colors.primary};
@@ -134,19 +204,29 @@ const MonthSwitcher = styled.div`
   border-radius: ${({ theme }) => theme.radii.pill};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
+
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+    justify-content: space-between;
+  }
 `;
 
 const MonthBtn = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   border: none;
   background: transparent;
   color: ${({ theme }) => theme.colors.textPrimary};
   cursor: pointer;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    width: 44px;
+    height: 44px;
+  }
 
   &:hover {
     background-color: ${({ theme }) => theme.colors.surface};
@@ -172,7 +252,8 @@ const InvoiceMetricsGrid = styled.div`
   }
 
   ${({ theme }) => theme.media.mobile} {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 `;
 
@@ -181,6 +262,11 @@ const MetricBox = styled.div`
   border-radius: ${({ theme }) => theme.radii.md};
   background-color: ${({ theme }) => theme.colors.surfaceElevated};
   border: 1px solid ${({ theme }) => theme.colors.border};
+  min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    padding: 10px 12px;
+  }
 `;
 
 const MetricLabel = styled.div`
@@ -189,14 +275,26 @@ const MetricLabel = styled.div`
 `;
 
 const MetricValue = styled.div`
-  font-size: 1.125rem;
+  font-size: clamp(0.95rem, 3.6vw, 1.125rem);
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
   margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+`;
+
+const DesktopExpensesWrap = styled.div`
+  width: 100%;
+  overflow-x: auto;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: none;
+  }
 `;
 
 const ExpensesTable = styled.table`
   width: 100%;
+  min-width: 560px;
   border-collapse: collapse;
 
   th,
@@ -210,6 +308,7 @@ const ExpensesTable = styled.table`
   th {
     color: ${({ theme }) => theme.colors.textSecondary};
     font-weight: 600;
+    white-space: nowrap;
   }
 
   td {
@@ -217,11 +316,106 @@ const ExpensesTable = styled.table`
   }
 `;
 
+const MobileExpensesList = styled.div`
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+
+  ${({ theme }) => theme.media.mobile} {
+    display: flex;
+  }
+`;
+
+const MobileExpenseCard = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background-color: ${({ theme }) => theme.colors.surfaceElevated};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+`;
+
+const MobileExpenseTop = styled.div`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+`;
+
+const MobileExpenseTitle = styled.div`
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.colors.textPrimary};
+  min-width: 0;
+  overflow-wrap: anywhere;
+`;
+
+const MobileExpenseAmount = styled.strong`
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.colors.textPrimary};
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+`;
+
+const MobileExpenseBottom = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+`;
+
+const MobileExpenseMeta = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 0.8125rem;
+  color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
+const InstallmentChip = styled.span`
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  background-color: ${({ theme }) => theme.colors.surface};
+  border: 1px solid ${({ theme }) => theme.colors.border};
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.colors.textSecondary};
+`;
+
 const ActionsRow = styled.div`
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+`;
+
+const MobileStackActions = styled(ActionsRow)`
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+
+    & > button {
+      flex: 1 1 140px;
+    }
+  }
+`;
+
+const CardHeaderActionsRow = styled(ActionsRow)`
+  ${({ theme }) => theme.media.mobile} {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > button {
+      width: 100%;
+    }
+  }
 `;
 
 const MONTH_NAMES = [
@@ -422,7 +616,7 @@ export function CreditCardsPage() {
               : `Limite disponível: ${formatCents(invoiceDetails.available_limit_cents)} de ${formatCents(selectedCard.limit_cents)}`
           }
           actions={
-            <ActionsRow>
+            <CardHeaderActionsRow>
               <Button
                 size="sm"
                 variant="secondary"
@@ -446,7 +640,7 @@ export function CreditCardsPage() {
                 <Trash2 size={14} />
                 Excluir
               </Button>
-            </ActionsRow>
+            </CardHeaderActionsRow>
           }
         >
           <InvoiceHeaderBar>
@@ -468,7 +662,7 @@ export function CreditCardsPage() {
               </MonthBtn>
             </MonthSwitcher>
 
-            <ActionsRow>
+            <MobileStackActions>
               <Button
                 size="sm"
                 variant="secondary"
@@ -507,11 +701,11 @@ export function CreditCardsPage() {
                     Reabrir fatura
                   </Button>
                 ))}
-            </ActionsRow>
+            </MobileStackActions>
           </InvoiceHeaderBar>
 
           {isSelectedVr && invoiceDetails.available_limit_cents < 0 && (
-            <AlertBanner $overdue style={{ marginBottom: 16 }}>
+            <AlertBanner $overdue style={{ marginTop: 14, marginBottom: 4 }}>
               <AlertMessage>
                 <AlertTriangle size={18} />
                 <span>
@@ -555,60 +749,113 @@ export function CreditCardsPage() {
               description="Lance uma compra no cartão para acompanhar os gastos deste mês."
             />
           ) : (
-            <ExpensesTable>
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Descrição</th>
-                  <th>Parcela</th>
-                  <th>Valor</th>
-                  <th style={{ textAlign: 'right' }}>Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoiceDetails.expenses.map((exp) => (
-                  <tr key={exp.id}>
-                    <td>{formatDateBR(exp.expense_date)}</td>
-                    <td>{exp.description}</td>
-                    <td>
-                      {exp.installment_number && exp.installment_total
-                        ? `${exp.installment_number}/${exp.installment_total}`
-                        : exp.recurrence === 'monthly'
-                          ? 'À vista · Mensal'
-                          : exp.recurrence === 'yearly'
-                            ? 'À vista · Anual'
-                            : 'À vista'}
-                    </td>
-                    <td>
-                      <strong>{formatCents(exp.amount_cents)}</strong>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <ActionsRow style={{ justifyContent: 'flex-end' }}>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label="Editar despesa"
-                          onClick={() => {
-                            setEditingExpense(exp);
-                            setExpenseModalOpen(true);
-                          }}
-                        >
-                          <Pencil size={14} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label="Excluir despesa"
-                          onClick={() => setDeletingExpense(exp)}
-                        >
-                          <Trash2 size={14} />
-                        </Button>
-                      </ActionsRow>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </ExpensesTable>
+            <>
+              <DesktopExpensesWrap>
+                <ExpensesTable>
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Descrição</th>
+                      <th>Parcela</th>
+                      <th>Valor</th>
+                      <th style={{ textAlign: 'right' }}>Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invoiceDetails.expenses.map((exp) => (
+                      <tr key={exp.id}>
+                        <td style={{ whiteSpace: 'nowrap' }}>{formatDateBR(exp.expense_date)}</td>
+                        <td>{exp.description}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          {exp.installment_number && exp.installment_total
+                            ? `${exp.installment_number}/${exp.installment_total}`
+                            : exp.recurrence === 'monthly'
+                              ? 'À vista · Mensal'
+                              : exp.recurrence === 'yearly'
+                                ? 'À vista · Anual'
+                                : 'À vista'}
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <strong>{formatCents(exp.amount_cents)}</strong>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <ActionsRow style={{ justifyContent: 'flex-end' }}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label="Editar despesa"
+                              onClick={() => {
+                                setEditingExpense(exp);
+                                setExpenseModalOpen(true);
+                              }}
+                            >
+                              <Pencil size={14} />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label="Excluir despesa"
+                              onClick={() => setDeletingExpense(exp)}
+                            >
+                              <Trash2 size={14} />
+                            </Button>
+                          </ActionsRow>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </ExpensesTable>
+              </DesktopExpensesWrap>
+
+              <MobileExpensesList>
+                {invoiceDetails.expenses.map((exp) => {
+                  const installmentText =
+                    exp.installment_number && exp.installment_total
+                      ? `Parcela ${exp.installment_number}/${exp.installment_total}`
+                      : exp.recurrence === 'monthly'
+                        ? 'À vista · Mensal'
+                        : exp.recurrence === 'yearly'
+                          ? 'À vista · Anual'
+                          : 'À vista';
+
+                  return (
+                    <MobileExpenseCard key={exp.id}>
+                      <MobileExpenseTop>
+                        <MobileExpenseTitle>{exp.description}</MobileExpenseTitle>
+                        <MobileExpenseAmount>{formatCents(exp.amount_cents)}</MobileExpenseAmount>
+                      </MobileExpenseTop>
+                      <MobileExpenseBottom>
+                        <MobileExpenseMeta>
+                          <span>{formatDateBR(exp.expense_date)}</span>
+                          <InstallmentChip>{installmentText}</InstallmentChip>
+                        </MobileExpenseMeta>
+                        <ActionsRow>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Editar ${exp.description}`}
+                            onClick={() => {
+                              setEditingExpense(exp);
+                              setExpenseModalOpen(true);
+                            }}
+                          >
+                            <Pencil size={15} />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Excluir ${exp.description}`}
+                            onClick={() => setDeletingExpense(exp)}
+                          >
+                            <Trash2 size={15} />
+                          </Button>
+                        </ActionsRow>
+                      </MobileExpenseBottom>
+                    </MobileExpenseCard>
+                  );
+                })}
+              </MobileExpensesList>
+            </>
           )}
         </Card>
       )}

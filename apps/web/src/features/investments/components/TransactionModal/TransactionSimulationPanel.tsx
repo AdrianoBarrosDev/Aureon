@@ -32,8 +32,8 @@ const MetricsGrid = styled.div`
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 
-  ${({ theme }) => theme.media.mobile} {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  ${({ theme }) => theme.media.xs} {
+    grid-template-columns: 1fr;
   }
 `;
 
@@ -55,8 +55,9 @@ const MetricLabel = styled.span`
 `;
 
 const MetricValue = styled.strong<{ $tone?: 'primary' | 'income' | 'expense' }>`
-  font-size: 1.0625rem;
+  font-size: clamp(0.9375rem, 3.6vw, 1.0625rem);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: ${({ theme, $tone }) => {
     if ($tone === 'expense') return theme.colors.expense;
     if ($tone === 'income') return theme.colors.income;
@@ -68,7 +69,7 @@ const MetricValue = styled.strong<{ $tone?: 'primary' | 'income' | 'expense' }>`
 `;
 
 const MetricHint = styled.small`
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
@@ -83,7 +84,8 @@ const DetailRow = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   padding: 9px 0;
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
   font-size: 0.75rem;

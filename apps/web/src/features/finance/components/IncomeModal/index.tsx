@@ -110,8 +110,15 @@ export function IncomeModal({
   };
 
   return (
-    <ModalBackdrop role="dialog" aria-modal="true" aria-label="Formulário de receita">
-      <ModalCard>
+    <ModalBackdrop
+      role="dialog"
+      aria-modal="true"
+      aria-label="Formulário de receita"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+    >
+      <ModalCard onClick={(e) => e.stopPropagation()}>
         <ModalHeader>
           <ModalTitle>{initialData ? 'Editar Receita' : 'Nova Receita'}</ModalTitle>
           <CloseButton type="button" aria-label="Fechar modal" onClick={onClose}>

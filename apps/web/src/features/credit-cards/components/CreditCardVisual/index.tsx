@@ -44,8 +44,18 @@ const CardShell = styled.div<{ $baseColor?: string; $selected?: boolean; $clicka
   overflow: hidden;
   min-height: 215px;
 
+  ${({ theme }) => theme.media.mobile} {
+    padding: 16px;
+    min-height: 205px;
+    gap: 12px;
+  }
+
   &:hover {
     transform: ${({ $clickable }) => ($clickable ? 'translateY(-2px)' : 'none')};
+  }
+
+  &:active {
+    transform: ${({ $clickable }) => ($clickable ? 'scale(0.99)' : 'none')};
   }
 `;
 
@@ -53,6 +63,7 @@ const TopRow = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 `;
 
@@ -68,6 +79,7 @@ const RightIcons = styled.div`
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 `;
 
 const AlertPill = styled.span<{ $status: 'paid' | 'overdue' | 'due_soon' | 'open' }>`
@@ -78,6 +90,8 @@ const AlertPill = styled.span<{ $status: 'paid' | 'overdue' | 'due_soon' | 'open
   border-radius: 9999px;
   font-size: 0.6875rem;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   background-color: ${({ $status }) => {
     if ($status === 'overdue') return '#DC2626';
     if ($status === 'due_soon') return '#F59E0B';
@@ -95,6 +109,7 @@ const MiddleRow = styled.div`
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 `;
 
 const CardName = styled.div`
@@ -104,6 +119,14 @@ const CardName = styled.div`
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
+
+  & > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 `;
 
 const LastFour = styled.span`
@@ -111,6 +134,8 @@ const LastFour = styled.span`
   font-weight: 500;
   color: rgba(255, 255, 255, 0.75);
   letter-spacing: 0.08em;
+  white-space: nowrap;
+  flex-shrink: 0;
 `;
 
 const InvoiceLabel = styled.span`
@@ -120,10 +145,25 @@ const InvoiceLabel = styled.span`
 `;
 
 const InvoiceAmount = styled.div<{ $negative?: boolean }>`
-  font-size: 1.5rem;
+  font-size: clamp(1.25rem, 5vw, 1.5rem);
   font-weight: 700;
   letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
   color: ${({ $negative }) => ($negative ? '#FCA5A5' : '#FFFFFF')};
+`;
+
+const LimitSection = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+`;
+
+const LimitCaption = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.6875rem;
+  color: rgba(255, 255, 255, 0.75);
 `;
 
 const LimitBarTrack = styled.div`
@@ -173,6 +213,12 @@ const PayButton = styled.button`
   font-weight: 700;
   cursor: pointer;
   transition: filter 0.15s ease;
+
+  ${({ theme }) => theme.media.mobile} {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 0.8125rem;
+  }
 
   &:hover:not(:disabled) {
     filter: brightness(0.95);
@@ -266,15 +312,21 @@ export function CreditCardVisual({
         </InvoiceAmount>
       </MiddleRow>
 
-      <LimitBarTrack
-        title={
-          isVr
-            ? `Gastos no mês: ${usedPercent}% da recarga mensal`
-            : `Limite utilizado: ${usedPercent}%`
-        }
-      >
-        <LimitBarFill $percent={usedPercent} $high={isNegativeVr || usedPercent >= 80} />
-      </LimitBarTrack>
+      <LimitSection>
+        <LimitBarTrack
+          title={
+            isVr
+              ? `Gastos no mês: ${usedPercent}% da recarga mensal`
+              : `Limite utilizado: ${usedPercent}%`
+          }
+        >
+          <LimitBarFill $percent={usedPercent} $high={isNegativeVr || usedPercent >= 80} />
+        </LimitBarTrack>
+        <LimitCaption>
+          <span>{isVr ? 'Uso da recarga mensal' : 'Limite utilizado'}</span>
+          <strong>{privacyMode ? '••%' : `${usedPercent}%`}</strong>
+        </LimitCaption>
+      </LimitSection>
 
       <BottomRow>
         {isVr ? (

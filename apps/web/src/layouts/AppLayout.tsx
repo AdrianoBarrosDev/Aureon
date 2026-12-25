@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
@@ -25,7 +25,6 @@ import {
   useCreditCardAlerts,
   useCreditCardMutations,
 } from '../features/credit-cards/hooks/useCreditCards';
-import { MobileNavigation } from './MobileNavigation';
 
 const navItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -40,7 +39,24 @@ const navItems = [
 const Shell = styled.div`
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: ${({ theme }) => theme.colors.background};
+`;
+
+const SidebarBackdrop = styled.div<{ $open: boolean }>`
+  display: none;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: ${({ theme }) => theme.zIndex.sidebarBackdrop};
+    background-color: rgba(17, 42, 34, 0.45);
+    backdrop-filter: blur(2px);
+    opacity: ${({ $open }) => ($open ? 1 : 0)};
+    pointer-events: ${({ $open }) => ($open ? 'auto' : 'none')};
+    transition: opacity 0.2s ease;
+  }
 `;
 
 const Sidebar = styled.aside<{ $open: boolean }>`
@@ -56,12 +72,19 @@ const Sidebar = styled.aside<{ $open: boolean }>`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+  overscroll-behavior: contain;
 
-  @media (max-width: 1023px) {
-    z-index: 40;
+  ${({ theme }) => theme.media.tabletDown} {
+    width: min(280px, 84vw);
+    z-index: ${({ theme }) => theme.zIndex.sidebar};
     border-right: 1px solid ${({ theme }) => theme.colors.border};
+    padding-top: calc(20px + env(safe-area-inset-top));
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
     transform: translateX(${({ $open }) => ($open ? '0' : '-100%')});
-    transition: transform 0.2s ease;
+    box-shadow: ${({ $open }) => ($open ? '4px 0 28px rgba(17, 42, 34, 0.16)' : 'none')};
+    transition:
+      transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.22s ease;
   }
 `;
 
@@ -75,6 +98,16 @@ const Brand = styled.div`
   letter-spacing: 0.04em;
   color: ${({ theme }) => theme.colors.primary};
   padding: 0 ${({ theme }) => theme.spacing.sm};
+`;
+
+const MobileBrandLink = styled(Link)`
+  display: inline-flex;
+  align-items: center;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: ${({ theme }) => theme.colors.primary};
+  padding: 4px 8px;
 `;
 
 const BrandDot = styled.span`
@@ -107,6 +140,11 @@ const StyledNavLink = styled(NavLink)`
   font-weight: 500;
   transition: all 0.15s ease;
 
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+
   &:hover {
     color: ${({ theme }) => theme.colors.textPrimary};
     background-color: rgba(19, 60, 46, 0.06);
@@ -125,8 +163,12 @@ const MainArea = styled.div`
   flex-direction: column;
   min-width: 0;
 
-  @media (min-width: 1024px) {
+  ${({ theme }) => theme.media.desktop} {
     margin-left: 240px;
+  }
+
+  ${({ theme }) => theme.media.tabletDown} {
+    padding-top: calc(56px + env(safe-area-inset-top));
   }
 `;
 
@@ -140,7 +182,7 @@ const TopBar = styled.header`
   width: 100%;
   margin: 0 auto;
 
-  @media (max-width: 1023px) {
+  ${({ theme }) => theme.media.tabletDown} {
     display: none;
   }
 `;
@@ -149,12 +191,21 @@ const MobileHeader = styled.header`
   display: none;
   align-items: center;
   justify-content: space-between;
-  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
-  background-color: ${({ theme }) => theme.colors.surface};
+  padding: env(safe-area-inset-top) 12px 0;
+  min-height: calc(56px + env(safe-area-inset-top));
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid ${({ theme }) => theme.colors.border};
+  box-shadow: 0 1px 8px rgba(17, 42, 34, 0.05);
 
-  @media (max-width: 1023px) {
+  ${({ theme }) => theme.media.tabletDown} {
     display: flex;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: ${({ theme }) => theme.zIndex.stickyHeader};
   }
 `;
 
@@ -162,23 +213,27 @@ const IconButton = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: ${({ theme }) => theme.radii.pill};
   background: transparent;
   border: none;
   color: ${({ theme }) => theme.colors.textPrimary};
   cursor: pointer;
-`;
+  transition: background-color 0.15s ease;
 
-const TabletMenuButton = styled(IconButton)`
-  ${({ theme }) => theme.media.mobile} {
-    display: none;
+  &:hover,
+  &:active {
+    background-color: ${({ theme }) => theme.colors.surfaceElevated};
   }
 `;
 
+const MenuToggleButton = styled(IconButton)``;
+
 const CloseMobileButton = styled(IconButton)`
   display: none;
-  @media (max-width: 1023px) {
+
+  ${({ theme }) => theme.media.tabletDown} {
     display: inline-flex;
   }
 `;
@@ -201,6 +256,11 @@ const BellButton = styled.button<{ $hasAlerts: boolean }>`
     $hasAlerts ? theme.colors.primary : theme.colors.textSecondary};
   cursor: pointer;
   transition: all 0.15s ease;
+
+  ${({ theme }) => theme.media.tabletDown} {
+    width: 44px;
+    height: 44px;
+  }
 
   &:hover {
     background-color: ${({ theme }) => theme.colors.surfaceElevated};
@@ -231,21 +291,34 @@ const AlertsPopover = styled.div`
   right: 0;
   width: 340px;
   max-width: calc(100vw - 24px);
+  max-height: 70dvh;
+  overflow-y: auto;
   background-color: ${({ theme }) => theme.colors.surface};
   border: 1px solid ${({ theme }) => theme.colors.border};
   border-radius: ${({ theme }) => theme.radii.lg};
-  box-shadow: 0 10px 30px rgba(17, 42, 34, 0.12);
+  box-shadow: 0 12px 32px rgba(17, 42, 34, 0.16);
   padding: ${({ theme }) => theme.spacing.md};
-  z-index: 60;
+  z-index: ${({ theme }) => theme.zIndex.popover};
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overscroll-behavior: contain;
+
+  ${({ theme }) => theme.media.mobile} {
+    position: fixed;
+    top: calc(64px + env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
 `;
 
 const PopoverHeader = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 0.875rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
@@ -286,11 +359,12 @@ const AlertActions = styled.div`
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 `;
 
 const SmallActionBtn = styled.button<{ $primary?: boolean }>`
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: ${({ theme }) => theme.radii.pill};
   border: 1px solid
     ${({ theme, $primary }) => ($primary ? 'transparent' : theme.colors.border)};
@@ -300,6 +374,12 @@ const SmallActionBtn = styled.button<{ $primary?: boolean }>`
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
+
+  ${({ theme }) => theme.media.mobile} {
+    min-height: 36px;
+    padding: 6px 14px;
+    font-size: 0.8125rem;
+  }
 
   &:disabled {
     opacity: 0.6;
@@ -324,8 +404,11 @@ const Content = styled.main`
   margin: 0 auto;
 
   ${({ theme }) => theme.media.mobile} {
-    padding: ${({ theme }) => theme.spacing.md};
-    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    padding: 16px 14px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  ${({ theme }) => theme.media.xs} {
+    padding: 14px 12px calc(24px + env(safe-area-inset-bottom));
   }
 `;
 
@@ -406,6 +489,11 @@ const ProfileLink = styled(Link)`
   font-weight: 600;
   text-decoration: none;
 
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    font-size: 0.8125rem;
+  }
+
   &:hover {
     border-color: ${({ theme }) => theme.colors.primary};
   }
@@ -425,49 +513,15 @@ const LogoutButton = styled.button`
   font-weight: 600;
   cursor: pointer;
 
+  ${({ theme }) => theme.media.tabletDown} {
+    min-height: 44px;
+    padding: 6px 12px;
+    font-size: 0.8125rem;
+  }
+
   &:hover {
     background-color: ${({ theme }) => theme.colors.expenseSoft};
     border-color: ${({ theme }) => theme.colors.expense};
-  }
-`;
-
-const MobileHeaderActions = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 6px;
-`;
-
-const MobileHeaderActionLink = styled(Link)`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: ${({ theme }) => theme.radii.pill};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background-color: ${({ theme }) => theme.colors.surface};
-  color: ${({ theme }) => theme.colors.textSecondary};
-  text-decoration: none;
-
-  &:hover {
-    color: ${({ theme }) => theme.colors.textPrimary};
-  }
-`;
-
-const MobileLogoutButton = styled.button`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: ${({ theme }) => theme.radii.pill};
-  border: 1px solid ${({ theme }) => theme.colors.border};
-  background-color: ${({ theme }) => theme.colors.surface};
-  color: ${({ theme }) => theme.colors.expense};
-  cursor: pointer;
-
-  &:hover {
-    background-color: ${({ theme }) => theme.colors.expenseSoft};
   }
 `;
 
@@ -479,11 +533,62 @@ export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
 
   const alertsQuery = useCreditCardAlerts();
   const { payInvoice } = useCreditCardMutations();
   const alerts = alertsQuery.data ?? [];
+
+  useEffect(() => {
+    setSidebarOpen(false);
+    setAlertsOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      document.body.style.overflow = 'hidden';
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSidebarOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (!alertsOpen) return;
+
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest('[data-alerts-bell]')) {
+        setAlertsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAlertsOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [alertsOpen]);
 
   const handleLogout = async () => {
     setSidebarOpen(false);
@@ -492,10 +597,11 @@ export function AppLayout() {
   };
 
   const renderBell = () => (
-    <BellWrapper>
+    <BellWrapper data-alerts-bell="">
       <BellButton
         type="button"
         aria-label="Notificações de faturas"
+        aria-expanded={alertsOpen}
         $hasAlerts={alerts.length > 0}
         onClick={() => setAlertsOpen((prev) => !prev)}
       >
@@ -520,7 +626,7 @@ export function AppLayout() {
 
           {alerts.length === 0 ? (
             <EmptyAlerts>
-              <CheckCircle2 size={16} color="#16A34A" />
+              <CheckCircle2 size={16} color="#16A34A" style={{ flexShrink: 0 }} />
               <span>Nenhuma fatura vencendo nos próximos 5 dias.</span>
             </EmptyAlerts>
           ) : (
@@ -534,13 +640,16 @@ export function AppLayout() {
                     : `Vence em ${alert.days_until_due} dia(s)`;
 
               return (
-                <AlertItem key={`${alert.credit_card_id}-${alert.competence_month}`} $overdue={isOverdue}>
+                <AlertItem
+                  key={`${alert.credit_card_id}-${alert.competence_month}`}
+                  $overdue={isOverdue}
+                >
                   <AlertItemTop>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <AlertTriangle size={14} />
+                      <AlertTriangle size={14} style={{ flexShrink: 0 }} />
                       {alert.card_name} •••• {alert.last_four}
                     </span>
-                    <span>{formatBrlFromCents(alert.total_cents)}</span>
+                    <span style={{ whiteSpace: 'nowrap' }}>{formatBrlFromCents(alert.total_cents)}</span>
                   </AlertItemTop>
                   <AlertItemMeta>
                     <span>Fatura {alert.competence_month}</span>
@@ -581,7 +690,13 @@ export function AppLayout() {
 
   return (
     <Shell>
-      <Sidebar $open={sidebarOpen}>
+      <SidebarBackdrop
+        $open={sidebarOpen}
+        aria-hidden={!sidebarOpen}
+        onClick={() => setSidebarOpen(false)}
+      />
+
+      <Sidebar $open={sidebarOpen} aria-label="Menu principal">
         <Brand>
           <span>
             AUREON
@@ -631,31 +746,19 @@ export function AppLayout() {
 
       <MainArea>
         <MobileHeader>
-          <TabletMenuButton aria-label="Abrir menu" onClick={() => setSidebarOpen(true)}>
+          <MenuToggleButton
+            type="button"
+            aria-label="Abrir menu"
+            aria-expanded={sidebarOpen}
+            onClick={() => setSidebarOpen(true)}
+          >
             <Menu size={22} />
-          </TabletMenuButton>
-          <Brand style={{ padding: 0 }}>
+          </MenuToggleButton>
+          <MobileBrandLink to="/">
             AUREON
             <BrandDot />
-          </Brand>
-          <MobileHeaderActions>
-            {renderBell()}
-            <MobileHeaderActionLink
-              to="/settings/account"
-              aria-label="Minha Conta"
-              title="Minha Conta"
-            >
-              <User size={17} />
-            </MobileHeaderActionLink>
-            <MobileLogoutButton
-              type="button"
-              aria-label="Sair"
-              title="Sair"
-              onClick={() => void handleLogout()}
-            >
-              <LogOut size={17} />
-            </MobileLogoutButton>
-          </MobileHeaderActions>
+          </MobileBrandLink>
+          {renderBell()}
         </MobileHeader>
 
         <TopBar>{renderBell()}</TopBar>
@@ -664,8 +767,6 @@ export function AppLayout() {
           <Outlet />
         </Content>
       </MainArea>
-
-      <MobileNavigation />
     </Shell>
   );
 }

@@ -16,6 +16,10 @@ const PageWrapper = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.lg};
+
+  ${({ theme }) => theme.media.mobile} {
+    gap: ${({ theme }) => theme.spacing.md};
+  }
 `;
 
 const PageHeader = styled.header`
@@ -36,25 +40,51 @@ const Title = styled.h1`
   font-size: 1.5rem;
   font-weight: 700;
   color: ${({ theme }) => theme.colors.textPrimary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 1.25rem;
+  }
 `;
 
 const Subtitle = styled.p`
   font-size: 0.9375rem;
   color: ${({ theme }) => theme.colors.textSecondary};
+
+  ${({ theme }) => theme.media.mobile} {
+    font-size: 0.875rem;
+  }
 `;
 
 const FiltersBar = styled.div`
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: ${({ theme }) => theme.spacing.sm};
+  align-items: end;
 
   ${({ theme }) => theme.media.tablet} {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   ${({ theme }) => theme.media.mobile} {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+`;
+
+const FilterField = styled.div<{ $fullMobile?: boolean }>`
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+
+  ${({ theme }) => theme.media.mobile} {
+    ${({ $fullMobile }) => ($fullMobile ? 'grid-column: 1 / -1;' : '')}
+  }
+`;
+
+const FilterLabel = styled.label`
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
 export function TransactionHistoryPage() {
@@ -107,37 +137,56 @@ export function TransactionHistoryPage() {
 
       <Card title="Filtros">
         <FiltersBar>
-          <Select value={assetId} onChange={(e) => setAssetId(e.target.value)}>
-            <option value="">Todos os ativos</option>
-            {(assetsQuery.data ?? []).map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.ticker} — {asset.name}
-              </option>
-            ))}
-          </Select>
+          <FilterField $fullMobile>
+            <FilterLabel htmlFor="history-filter-asset">Ativo</FilterLabel>
+            <Select
+              id="history-filter-asset"
+              value={assetId}
+              onChange={(e) => setAssetId(e.target.value)}
+            >
+              <option value="">Todos os ativos</option>
+              {(assetsQuery.data ?? []).map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.ticker} — {asset.name}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
 
-          <Select
-            value={transactionType}
-            onChange={(e) => setTransactionType(e.target.value as '' | InvestmentTransactionType)}
-          >
-            <option value="">Todas as operações</option>
-            <option value="buy">Compras</option>
-            <option value="sell">Vendas</option>
-          </Select>
+          <FilterField $fullMobile>
+            <FilterLabel htmlFor="history-filter-type">Tipo</FilterLabel>
+            <Select
+              id="history-filter-type"
+              value={transactionType}
+              onChange={(e) => setTransactionType(e.target.value as '' | InvestmentTransactionType)}
+            >
+              <option value="">Todas as operações</option>
+              <option value="buy">Compras</option>
+              <option value="sell">Vendas</option>
+            </Select>
+          </FilterField>
 
-          <Input
-            type="date"
-            aria-label="Data inicial"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-          />
+          <FilterField>
+            <FilterLabel htmlFor="history-filter-start">Data inicial</FilterLabel>
+            <Input
+              id="history-filter-start"
+              type="date"
+              aria-label="Data inicial"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+            />
+          </FilterField>
 
-          <Input
-            type="date"
-            aria-label="Data final"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-          />
+          <FilterField>
+            <FilterLabel htmlFor="history-filter-end">Data final</FilterLabel>
+            <Input
+              id="history-filter-end"
+              type="date"
+              aria-label="Data final"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+          </FilterField>
         </FiltersBar>
       </Card>
 
