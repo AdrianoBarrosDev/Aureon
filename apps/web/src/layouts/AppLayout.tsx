@@ -9,11 +9,13 @@ import {
   CreditCard,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Settings,
   Shield,
   TrendingUp,
   User,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -25,15 +27,15 @@ import {
   useCreditCardAlerts,
   useCreditCardMutations,
 } from '../features/credit-cards/hooks/useCreditCards';
+import { useFamilyInfo } from '../features/family/hooks/useFamily';
 
-const navItems = [
+const baseNavItemsBeforeSettings = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/finances', label: 'Finanças', icon: Wallet },
   { to: '/cards', label: 'Cartões', icon: CreditCard },
   { to: '/investments', label: 'Investimentos', icon: TrendingUp },
   { to: '/stocks', label: 'Ações', icon: CandlestickChart },
   { to: '/dividends', label: 'Proventos', icon: Coins },
-  { to: '/settings', label: 'Ajustes', icon: Settings },
 ];
 
 const Shell = styled.div`
@@ -155,6 +157,31 @@ const StyledNavLink = styled(NavLink)`
     background-color: ${({ theme }) => theme.colors.accent};
     font-weight: 700;
   }
+`;
+
+const NavBadge = styled.span`
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  background-color: ${({ theme }) => theme.colors.primary};
+  color: ${({ theme }) => theme.colors.onPrimary};
+  font-size: 0.6875rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+`;
+
+const InviteAlertItem = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background-color: ${({ theme }) => theme.colors.accentSoft};
+  border: 1px solid ${({ theme }) => theme.colors.primary};
 `;
 
 const MainArea = styled.div`
@@ -537,8 +564,30 @@ export function AppLayout() {
   const { user, logout } = useAuth();
 
   const alertsQuery = useCreditCardAlerts();
+  const familyQuery = useFamilyInfo(Boolean(user));
   const { payInvoice } = useCreditCardMutations();
   const alerts = alertsQuery.data ?? [];
+  const hasFamily = Boolean(familyQuery.data?.family);
+  const pendingFamilyInvites = hasFamily
+    ? []
+    : (familyQuery.data?.pendingInvitesReceived ?? []);
+  const totalNotificationsCount = alerts.length + pendingFamilyInvites.length;
+
+  const navItems: Array<{
+    to: string;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }> = [
+    ...baseNavItemsBeforeSettings,
+    ...(hasFamily ? [{ to: '/family', label: 'Família', icon: Users }] : []),
+    {
+      to: '/settings',
+      label: 'Ajustes',
+      icon: Settings,
+      badge: pendingFamilyInvites.length > 0 ? pendingFamilyInvites.length : undefined,
+    },
+  ];
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -600,17 +649,68 @@ export function AppLayout() {
     <BellWrapper data-alerts-bell="">
       <BellButton
         type="button"
-        aria-label="Notificações de faturas"
+        aria-label="Notificações"
         aria-expanded={alertsOpen}
-        $hasAlerts={alerts.length > 0}
+        $hasAlerts={totalNotificationsCount > 0}
         onClick={() => setAlertsOpen((prev) => !prev)}
       >
         <Bell size={18} />
-        {alerts.length > 0 && <AlertBadgeCount>{alerts.length}</AlertBadgeCount>}
+        {totalNotificationsCount > 0 && (
+          <AlertBadgeCount>{totalNotificationsCount}</AlertBadgeCount>
+        )}
       </BellButton>
 
       {alertsOpen && (
-        <AlertsPopover role="dialog" aria-label="Alertas de faturas">
+        <AlertsPopover role="dialog" aria-label="Notificações">
+          {pendingFamilyInvites.length > 0 && (
+            <>
+              <PopoverHeader>
+                <span>Convites de Família</span>
+                <SmallActionBtn
+                  type="button"
+                  onClick={() => {
+                    setAlertsOpen(false);
+                    void navigate('/settings/family');
+                  }}
+                >
+                  Ver convites
+                </SmallActionBtn>
+              </PopoverHeader>
+
+              {pendingFamilyInvites.map((invite) => (
+                <InviteAlertItem key={invite.id}>
+                  <AlertItemTop>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <Mail size={14} style={{ flexShrink: 0 }} />
+                      {invite.family_name}
+                    </span>
+                    <span style={{ fontSize: '0.6875rem', fontWeight: 600 }}>
+                      {invite.role === 'responsible' ? 'Responsável' : 'Membro'}
+                    </span>
+                  </AlertItemTop>
+                  <AlertItemMeta>
+                    <span>
+                      Convite de{' '}
+                      {invite.invited_by ? `@${invite.invited_by.username}` : 'um responsável'}
+                    </span>
+                  </AlertItemMeta>
+                  <AlertActions>
+                    <SmallActionBtn
+                      type="button"
+                      $primary
+                      onClick={() => {
+                        setAlertsOpen(false);
+                        void navigate('/settings/family');
+                      }}
+                    >
+                      Ver convite
+                    </SmallActionBtn>
+                  </AlertActions>
+                </InviteAlertItem>
+              ))}
+            </>
+          )}
+
           <PopoverHeader>
             <span>Alertas de Faturas</span>
             <SmallActionBtn
@@ -707,10 +807,11 @@ export function AppLayout() {
           </CloseMobileButton>
         </Brand>
         <NavList>
-          {navItems.map(({ to, label, icon: Icon }) => (
+          {navItems.map(({ to, label, icon: Icon, badge }) => (
             <StyledNavLink key={to} to={to} end={to === '/'} onClick={() => setSidebarOpen(false)}>
               <Icon size={18} />
               <span>{label}</span>
+              {badge !== undefined && <NavBadge>{badge}</NavBadge>}
             </StyledNavLink>
           ))}
         </NavList>

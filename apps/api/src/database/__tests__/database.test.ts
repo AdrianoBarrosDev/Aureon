@@ -5,9 +5,32 @@ import {
   runTransaction,
   shouldUseNeonAdapter,
 } from '../prisma.js';
-import { resetTestDatabase } from '../../__tests__/helpers/db-test-helper.js';
+import {
+  assertSafeTestDatabase,
+  resetTestDatabase,
+} from '../../__tests__/helpers/db-test-helper.js';
 
 describe('Prisma PostgreSQL Adapter & Transactions', () => {
+  describe('assertSafeTestDatabase (unit)', () => {
+    it('aceita banco local *_test e bloqueia Neon ou banco sem sufixo _test', () => {
+      expect(() =>
+        assertSafeTestDatabase('postgresql://aureon:aureon@localhost:5433/aureon_test?schema=public'),
+      ).not.toThrow();
+      expect(() =>
+        assertSafeTestDatabase('postgresql://aureon:aureon@127.0.0.1:5433/my_test'),
+      ).not.toThrow();
+      expect(() =>
+        assertSafeTestDatabase('postgresql://u:p@ep-cool.us-east-2.aws.neon.tech/neondb_test'),
+      ).toThrow(/Neon/i);
+      expect(() =>
+        assertSafeTestDatabase('postgresql://aureon:aureon@localhost:5433/aureon?schema=public'),
+      ).toThrow(/_test/i);
+      expect(() =>
+        assertSafeTestDatabase('postgresql://aureon:aureon@db.internal:5432/aureon_test'),
+      ).toThrow(/host/i);
+    });
+  });
+
   describe('shouldUseNeonAdapter (unit)', () => {
     it('seleciona Neon automaticamente para URLs *.neon.tech e PG para bancos locais', () => {
       expect(

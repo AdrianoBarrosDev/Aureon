@@ -13,6 +13,7 @@ import { createBackupRouter } from './modules/backup/routes/backup.routes.js';
 import { createCreditCardsRouter } from './modules/credit-cards/routes/credit-card.routes.js';
 import { createDashboardRouter } from './modules/dashboard/routes/dashboard.routes.js';
 import { createDividendsRouter } from './modules/dividends/routes/dividend.routes.js';
+import { createFamilyRouter } from './modules/family/routes/family.routes.js';
 import { createFinanceRouter } from './modules/finance/routes/finance.routes.js';
 import { createInvestmentsRouter } from './modules/investments/routes/investment.routes.js';
 import { createSettingsRouter } from './modules/settings/routes/settings.routes.js';
@@ -84,6 +85,7 @@ export function createApp(): Application {
   apiV1.use('/dividends', requireAuth, createDividendsRouter());
   apiV1.use('/dashboard', requireAuth, createDashboardRouter());
   apiV1.use('/backup', requireAuth, createBackupRouter());
+  apiV1.use('/family', requireAuth, createFamilyRouter());
 
   app.use('/api/v1', apiV1);
 

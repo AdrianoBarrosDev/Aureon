@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, Tags, Users } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Home, KeyRound, Mail, Tags, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
 import { Button } from '../../../components/common/Button';
 import { Card } from '../../../components/common/Card';
 import { useAuth } from '../../auth/hooks/useAuth';
+import { useFamilyInfo } from '../../family/hooks/useFamily';
 import { JsonExportImportCard } from '../components/JsonExportImportCard';
 import { SystemSettingsCard } from '../components/SystemSettingsCard';
 import { useBackup } from '../hooks/useBackup';
@@ -94,12 +95,30 @@ const SettingsHint = styled.p`
   color: ${({ theme }) => theme.colors.textSecondary};
 `;
 
+const InvitePill = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: ${({ theme }) => theme.radii.pill};
+  background-color: ${({ theme }) => theme.colors.accentSoft};
+  color: ${({ theme }) => theme.colors.primary};
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-bottom: 6px;
+`;
+
 export function BackupSettingsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
 
   const { importJsonMutation } = useBackup();
+  const familyQuery = useFamilyInfo();
+  const familyData = familyQuery.data;
+  const pendingInvitesCount = familyData?.family
+    ? 0
+    : (familyData?.pendingInvitesReceived.length ?? 0);
 
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'error';
@@ -173,6 +192,43 @@ export function BackupSettingsPage() {
               <Tags size={16} />
               Editar Categorias
             </Button>
+          </SettingsRow>
+        </Card>
+
+        <Card
+          title="Conta Família"
+          subtitle="Compartilhe a visão financeira consolidada com os responsáveis do seu núcleo familiar."
+        >
+          <SettingsRow>
+            <div>
+              {!familyData?.family && pendingInvitesCount > 0 && (
+                <InvitePill>
+                  <Mail size={13} />
+                  {pendingInvitesCount} convite(s) pendente(s)
+                </InvitePill>
+              )}
+              <SettingsHint>
+                {familyData?.family ? (
+                  <>
+                    Vinculado a <strong>{familyData.family.name}</strong> (
+                    {familyData.myRole === 'responsible' ? 'Responsável' : 'Membro'}).
+                  </>
+                ) : (
+                  'Crie uma conta família para acompanhar os gastos e o patrimônio consolidado com os responsáveis.'
+                )}
+              </SettingsHint>
+            </div>
+            {familyData?.family ? (
+              <Button type="button" onClick={() => navigate('/family')}>
+                <Home size={16} />
+                Abrir Família
+              </Button>
+            ) : (
+              <Button type="button" onClick={() => navigate('/settings/family')}>
+                <Home size={16} />
+                {pendingInvitesCount > 0 ? 'Ver Convites / Criar Família' : 'Criar Família'}
+              </Button>
+            )}
           </SettingsRow>
         </Card>
 

@@ -35,6 +35,8 @@ model User {
   dividends                Dividend[]
   fixed_income_investments FixedIncomeInvestment[]
   patrimonial_snapshots    PatrimonialSnapshot[]
+  family_membership        FamilyMember?
+  family_invites           FamilyInvite[]
 
   @@map("users")
 }
@@ -389,4 +391,53 @@ model PatrimonialSnapshot {
   @@index([reference_date], map: "idx_snapshots_date")
   @@index([user_id, reference_date], map: "idx_snapshots_user_date")
   @@map("patrimonial_snapshots")
+}
+
+model Family {
+  id                 String   @id
+  name               String
+  created_by_user_id String?
+  created_at         DateTime @default(now())
+  updated_at         DateTime @default(now()) @updatedAt
+
+  members FamilyMember[]
+  invites FamilyInvite[]
+
+  @@map("families")
+}
+
+model FamilyMember {
+  id               String   @id
+  family_id        String
+  user_id          String   @unique
+  role             String   @default("member")
+  added_by_user_id String?
+  joined_at        DateTime @default(now())
+  updated_at       DateTime @default(now()) @updatedAt
+
+  family Family @relation(fields: [family_id], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([family_id, role], map: "idx_family_members_family_role")
+  @@map("family_members")
+}
+
+model FamilyInvite {
+  id                 String    @id
+  family_id          String
+  invited_user_id    String
+  invited_by_user_id String?
+  role               String    @default("member")
+  status             String    @default("pending")
+  expires_at         DateTime
+  responded_at       DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @default(now()) @updatedAt
+
+  family       Family @relation(fields: [family_id], references: [id], onDelete: Cascade)
+  invited_user User   @relation(fields: [invited_user_id], references: [id], onDelete: Cascade)
+
+  @@index([invited_user_id, status], map: "idx_family_invites_invited_status")
+  @@index([family_id, status], map: "idx_family_invites_family_status")
+  @@map("family_invites")
 }

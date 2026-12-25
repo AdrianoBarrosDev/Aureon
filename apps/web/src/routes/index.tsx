@@ -10,6 +10,8 @@ import { BackupSettingsPage } from '../features/backup/pages/BackupSettingsPage'
 import { CreditCardsPage } from '../features/credit-cards/pages/CreditCardsPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
 import { DividendsPage } from '../features/dividends/pages/DividendsPage';
+import { FamilyPage } from '../features/family/pages/FamilyPage';
+import { FamilySetupPage } from '../features/family/pages/FamilySetupPage';
 import { CategorySettingsPage } from '../features/finance/pages/CategorySettingsPage';
 import { FinancePage } from '../features/finance/pages/FinancePage';
 import { GeneralInvestmentsPage } from '../features/investments/pages/GeneralInvestmentsPage';
@@ -47,7 +49,9 @@ export function AppRoutes() {
             <Route path="/stocks/transactions" element={<TransactionHistoryPage />} />
             <Route path="/investments/transactions" element={<TransactionHistoryPage />} />
             <Route path="/dividends" element={<DividendsPage />} />
+            <Route path="/family" element={<FamilyPage />} />
             <Route path="/settings" element={<BackupSettingsPage />} />
+            <Route path="/settings/family" element={<FamilySetupPage />} />
             <Route path="/settings/categories" element={<CategorySettingsPage />} />
             <Route path="/settings/account" element={<AccountSettingsPage />} />
 

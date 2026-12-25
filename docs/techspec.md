@@ -231,6 +231,7 @@ aureon/
 │   │   │   │   ├── credit-cards/
 │   │   │   │   ├── dashboard/
 │   │   │   │   ├── dividends/
+│   │   │   │   ├── family/
 │   │   │   │   ├── finance/
 │   │   │   │   └── investments/
 │   │   │   ├── hooks/
@@ -253,6 +254,7 @@ aureon/
 │       │   │   ├── investments/
 │       │   │   ├── dividends/
 │       │   │   ├── dashboard/
+│       │   │   ├── family/
 │       │   │   ├── backup/
 │       │   │   └── settings/
 │       │   ├── database/
@@ -626,6 +628,16 @@ total_invested_cents
 unrealized_pnl_cents
 created_at
 updated_at
+
+families, family_members e family_invites
+
+Modelagem de Contas Família sem qualquer alteração estrutural na tabela `users`.
+
+- `families`: `id`, `name`, `created_by_user_id`, `created_at`, `updated_at`.
+- `family_members`: `id`, `family_id` (FK -> `families.id` ON DELETE CASCADE), `user_id` (UNIQUE, FK -> `users.id` ON DELETE CASCADE), `role` (`'responsible' | 'member'`), `added_by_user_id`, `joined_at`, `updated_at`. Índice `(family_id, role)`.
+- `family_invites`: `id`, `family_id` (FK -> `families.id` ON DELETE CASCADE), `invited_user_id` (FK -> `users.id` ON DELETE CASCADE), `invited_by_user_id`, `role` (`'responsible' | 'member'`), `status` (`'pending' | 'accepted' | 'declined' | 'cancelled'`), `expires_at`, `responded_at`, `created_at`, `updated_at`. Índice único parcial `idx_family_invites_pending_unique` em `(family_id, invited_user_id) WHERE status = 'pending'`.
+
+O papel familiar (`family_members.role`) não entra no JWT; é verificado diretamente no PostgreSQL pelo middleware `requireFamilyResponsible`, populando `req.familyContext`.
 6.3. Regras de modelagem
 Utilizar foreign keys.
 Criar índices para filtros frequentes.
@@ -886,6 +898,60 @@ GET /api/v1/settings/system (admin — allowedOrigins, registrationMode)
 
 PUT /api/v1/settings/system (admin — allowedOrigins, registrationMode)
 
+Contas Família (/api/v1/family — requer requireAuth; rotas de gestão e visão consolidada exigem requireFamilyResponsible)
+
+GET /api/v1/family (estado familiar do usuário autenticado, membros e convites recebidos; sem dados financeiros)
+
+POST /api/v1/family (cria família e torna criador responsible)
+
+PATCH /api/v1/family (responsible — renomeia família)
+
+DELETE /api/v1/family (responsible + currentPassword — dissolve família preservando contas e dados pessoais)
+
+POST /api/v1/family/leave (sai da família; bloqueia último responsável com outros membros e dissolve se único)
+
+GET /api/v1/family/invites/received (convites pendentes recebidos)
+
+POST /api/v1/family/invites (responsible — convida conta existente com validade de 7 dias)
+
+DELETE /api/v1/family/invites/:id (responsible — cancela convite pendente)
+
+POST /api/v1/family/invites/:id/accept (convidado — aceita convite e cancela demais convites pendentes)
+
+POST /api/v1/family/invites/:id/decline (convidado — recusa convite)
+
+POST /api/v1/family/members/create-account (responsible — cria conta member com seed padrão já vinculada, respeitando registration_mode)
+
+PATCH /api/v1/family/members/:userId (responsible — promove/rebaixa papel familiar)
+
+DELETE /api/v1/family/members/:userId (responsible — remove integrante da família)
+
+GET /api/v1/family/dashboard/summary (responsible — patrimônio consolidado + members_breakdown; ?memberId=)
+
+GET /api/v1/family/dashboard/evolution (responsible — evolução temporal consolidada com carry-forward; ?period=&memberId=)
+
+GET /api/v1/family/dashboard/events (responsible — próximos eventos com titular; ?days=&memberId=)
+
+GET /api/v1/family/finance/summary (responsible — caixa, resumo mensal, faturas abertas e spending_by_member; ?year=&month=&memberId=)
+
+GET /api/v1/family/finance/expenses (responsible — despesas enriquecidas inline com member, categoria e cartão; ?startDate=&endDate=&memberId=&paymentStatus=&categoryName=)
+
+GET /api/v1/family/finance/incomes (responsible — receitas enriquecidas inline com member e categoria; ?startDate=&endDate=&memberId=)
+
+GET /api/v1/family/finance/analytics (responsible — analytics por mês e por categoria agrupada por LOWER(TRIM(name)) + member_spending; ?mode=&year=&month=&memberId=)
+
+GET /api/v1/family/credit-cards (responsible — cartões de crédito e VR da família com titular e alertas; ?memberId=)
+
+GET /api/v1/family/credit-cards/:cardId/invoices/:month (responsible — detalhe read-only da fatura/extrato VR de cartão da família)
+
+GET /api/v1/family/credit-cards/:cardId/analytics (responsible — analytics read-only de cartão da família)
+
+GET /api/v1/family/investments/portfolio (responsible — carteira de renda variável consolidada por ticker e detalhada por membro; ?memberId=)
+
+GET /api/v1/family/investments/fixed-income (responsible — renda fixa da família respeitando CDI individual; ?memberId=)
+
+GET /api/v1/family/dividends (responsible — proventos futuros, histórico e métricas consolidadas; ?year=&memberId=)
+
 8.3. Validação
 
 Todas as entradas deverão ser validadas com Zod.
@@ -1013,7 +1079,8 @@ Finanças (/finances).
 Cartões de Crédito e VR (/cards).
 Investimentos (/investments, /stocks e histórico de operações).
 Dividendos (/dividends).
-Configurações e Backup (/settings), Categorias (/settings/categories), Minha Conta (/settings/account) e Gerenciar Usuários (/settings/users, restrito a admin).
+Família (/family — visível no menu lateral apenas para usuários vinculados a uma família).
+Configurações e Backup (/settings), Conta Família (/settings/family), Categorias (/settings/categories), Minha Conta (/settings/account) e Gerenciar Usuários (/settings/users, restrito a admin).
 11.2. Dashboard
 
 O dashboard deverá apresentar:

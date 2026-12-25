@@ -321,6 +321,34 @@ export class AuthService {
     }
 
     await runTransaction(async (tx) => {
+      const membership = await tx.familyMember.findUnique({
+        where: { user_id: targetUserId },
+      });
+
+      if (membership) {
+        const otherMembers = await tx.familyMember.findMany({
+          where: {
+            family_id: membership.family_id,
+            user_id: { not: targetUserId },
+          },
+          orderBy: [{ joined_at: 'asc' }, { id: 'asc' }],
+        });
+
+        if (otherMembers.length === 0) {
+          await tx.family.delete({
+            where: { id: membership.family_id },
+          });
+        } else if (
+          membership.role === 'responsible' &&
+          !otherMembers.some((member) => member.role === 'responsible')
+        ) {
+          await tx.familyMember.update({
+            where: { id: otherMembers[0]!.id },
+            data: { role: 'responsible' },
+          });
+        }
+      }
+
       await this.authRepo.deleteById(targetUserId, tx);
     });
   }

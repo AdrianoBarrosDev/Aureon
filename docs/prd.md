@@ -633,6 +633,26 @@ RF-083: O sistema deve permitir que usuários autenticados atualizem nome, e-mai
 RF-084: O sistema deve invalidar sessões antigas quando a senha for alterada ou quando o administrador desativar a conta, alterar seu papel ou redefinir sua senha.
 RF-085: O sistema deve restringir o gerenciamento de usuários, configurações de sistema e backup/restauração física a contas com papel admin.
 RF-086: O sistema deve exigir confirmação da senha atual da conta autenticada em ações destrutivas (importação JSON, restauração física de backup e exclusão de conta).
+3.13. Contas Família
+
+Objetivo: permitir que usuários se organizem em núcleos familiares sobre a arquitetura multi-usuário atual, preservando 100% o isolamento individual das contas pessoais enquanto oferece aos responsáveis visão consolidada somente leitura do ecossistema financeiro familiar.
+
+Funcionalidades
+Criação de uma família e gestão de convites recebidos centralizadas em Ajustes (/settings -> /settings/family) para usuários sem família (o botão Família não aparece no menu lateral até o usuário criar uma família ou aceitar um convite).
+Convite de contas já existentes por nome de usuário ou e-mail com validade de 7 dias, notificação no sininho/badge de Ajustes e consentimento explícito com aviso de privacidade antes do aceite.
+Criação de novas contas já vinculadas à família (com papel global member e categorias padrão), respeitando system_settings.registration_mode (quando 'admin_only', restrita a responsáveis que também sejam admin do sistema).
+Dois papéis familiares desacoplados do papel global do sistema (users.role): Responsável (responsible, podendo haver um ou mais na mesma família) e Membro (member).
+Visão consolidada somente leitura (/family) exclusiva para Responsáveis abrangendo Dashboard patrimonial, Finanças (despesas, receitas, fluxo e analytics com categorias agrupadas por nome normalizado), Cartões de Crédito/VR (faturas e analytics), Investimentos (Renda Variável consolidada por ticker ou por membro e Renda Fixa) e Proventos — com filtro de escopo ("Toda a Família" ou integrante específico) e comparativo entre membros.
+Visão limpa de grupo (/family) para Membros não-responsáveis exibindo apenas nome da família, participantes e opção para sair da família, sem acesso a nenhum dado financeiro de terceiros.
+Gestão familiar pelos Responsáveis: renomear família, promover/rebaixar papéis, remover integrantes, cancelar convites pendentes e excluir a família (mediante senha atual), preservando integralmente as contas e os dados financeiros individuais.
+Requisitos
+RF-087: Usuários sem família não devem ver o item Família no menu lateral; a criação de família e a resposta a convites devem ocorrer em Ajustes (/settings/family).
+RF-088: Um usuário pode pertencer a no máximo uma família por vez, e qualquer família ativa com integrantes deve manter ao menos um Responsável.
+RF-089: Apenas Responsáveis da família podem acessar endpoints consolidados e funções de gestão familiar; Membros e usuários externos devem ser bloqueados com HTTP 403 e acessos a recursos de outra família com HTTP 404.
+RF-090: Toda visualização consolidada de dados de terceiros deve ser estritamente somente leitura.
+RF-091: O aceite de convite para contas existentes deve exigir consentimento explícito e cancelar automaticamente demais convites pendentes recebidos pelo usuário.
+RF-092: A exclusão de uma família, remoção de membro ou saída da família deve preservar integralmente as contas e todos os dados financeiros pessoais de cada usuário.
+RF-093: Caso um administrador exclua a conta do último Responsável de uma família via /settings/users, o sistema deve promover automaticamente o membro mais antigo a Responsável ou dissolver a família caso fique vazia.
 4. Regras de negócio
 RN-001 — Múltiplas contas e isolamento de dados
 
@@ -721,6 +741,10 @@ Cada usuário deverá conseguir exportar e importar uma cópia completa dos seus
 RN-021 — Independência de serviços externos
 
 A aplicação deverá continuar funcionando para cadastro, consulta e cálculos mesmo quando não houver conexão com a internet.
+
+RN-022 — Contas Família, privacidade e somente leitura
+
+O vínculo familiar é modelado em tabelas dedicadas (`families`, `family_members`, `family_invites`) sem alterar a tabela `users` nem acoplar o papel familiar ao JWT. Todas as telas pessoais permanecem 100% isoladas (`WHERE user_id = req.user.id`). Na visão consolidada (`/family`), apenas Responsáveis visualizam dados de terceiros em modo exclusivamente somente leitura, aplicando as regras contábeis individuais (VR fora do caixa bancário, faturas elegíveis e taxa CDI individual de cada conta) antes da soma consolidada e unificando categorias homônimas por nome normalizado.
 
 5. Arquitetura e armazenamento de dados
 5.1. Diretriz arquitetural
@@ -891,7 +915,8 @@ Finanças (/finances).
 Cartões de Crédito e VR (/cards).
 Investimentos (/investments, /stocks e histórico de operações).
 Dividendos (/dividends).
-Configurações (/settings), Categorias (/settings/categories), Minha Conta (/settings/account) e Gerenciamento de Usuários (/settings/users, restrito a admin).
+Família (/family — exibida no menu lateral apenas para usuários vinculados a uma família).
+Configurações (/settings), Conta Família (/settings/family), Categorias (/settings/categories), Minha Conta (/settings/account) e Gerenciamento de Usuários (/settings/users, restrito a admin).
 8.2. Dashboard
 
 O dashboard deverá apresentar:
